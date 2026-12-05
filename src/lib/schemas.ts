@@ -1,0 +1,477 @@
+import * as v from "valibot";
+
+export interface FormActionState {
+  status: "idle" | "success" | "error";
+  message?: string;
+  redirectUrl?: string;
+}
+
+export const initialFormActionState: FormActionState = {
+  status: "idle",
+};
+
+// 1. Auth Schemas
+export const LoginSchema = v.object({
+  email: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Email address is required."),
+    v.email("Please enter a valid email address.")
+  ),
+  password: v.pipe(
+    v.string(),
+    v.nonEmpty("Password is required."),
+    v.minLength(8, "Password must be at least 8 characters.")
+  ),
+});
+export type LoginFormValues = v.InferOutput<typeof LoginSchema>;
+
+export const RegisterSchema = v.object({
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Full name is required."),
+    v.minLength(2, "Full name must be at least 2 characters.")
+  ),
+  farmName: v.pipe(v.string(), v.trim()),
+  email: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Email address is required."),
+    v.email("Please enter a valid email address.")
+  ),
+  phone: v.pipe(v.string(), v.trim()),
+  password: v.pipe(
+    v.string(),
+    v.nonEmpty("Password is required."),
+    v.minLength(8, "Password must be at least 8 characters.")
+  ),
+});
+export type RegisterFormValues = v.InferOutput<typeof RegisterSchema>;
+
+// 2. Multi-Tenant Farm Property Schema
+export const NewFarmSchema = v.object({
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Farm name is required."),
+    v.minLength(2, "Farm name must be at least 2 characters.")
+  ),
+  legalEntityName: v.pipe(v.string(), v.trim()),
+  currency: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Currency is required.")
+  ),
+  timezone: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Time zone is required.")
+  ),
+});
+export type NewFarmFormValues = v.InferOutput<typeof NewFarmSchema>;
+
+// 3. Farm Worker Schema
+export const FarmWorkerSchema = v.object({
+  firstName: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("First name is required.")
+  ),
+  lastName: v.pipe(v.string(), v.trim()),
+  employeeCode: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Employee code is required.")
+  ),
+  workerType: v.picklist(
+    [
+      "permanent_laborer",
+      "seasonal_worker",
+      "external_contractor",
+      "attending_vet",
+    ],
+    "Choose a type of work."
+  ),
+  organizationName: v.pipe(v.string(), v.trim()),
+});
+export type FarmWorkerFormValues = v.InferOutput<typeof FarmWorkerSchema>;
+
+// 4. Land Parcel Schema
+export const LandParcelSchema = v.object({
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Field or camp name is required.")
+  ),
+  code: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Code is required.")
+  ),
+  type: v.picklist(
+    [
+      "arable_field",
+      "pasture_camp",
+      "orchard",
+      "greenhouse",
+      "feedlot_pen",
+      "kraal",
+      "barn_shed",
+    ],
+    "Choose a type."
+  ),
+  areaHectares: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Area in hectares is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Area must be greater than 0 hectares."
+    )
+  ),
+  parentParcelId: v.string(),
+  soilOrNotes: v.pipe(v.string(), v.trim()),
+  boundaryGeojson: v.pipe(v.string(), v.trim()),
+});
+export type LandParcelFormValues = v.InferOutput<typeof LandParcelSchema>;
+
+export const EditLandParcelSchema = v.object({
+  parcelId: v.pipe(v.string(), v.nonEmpty("Parcel ID is required.")),
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Field or camp name is required.")
+  ),
+  code: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Code is required.")
+  ),
+  type: v.picklist(
+    [
+      "arable_field",
+      "pasture_camp",
+      "orchard",
+      "greenhouse",
+      "feedlot_pen",
+      "kraal",
+      "barn_shed",
+    ],
+    "Choose a type."
+  ),
+  areaHectares: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Area in hectares is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Area must be greater than 0 hectares."
+    )
+  ),
+  parentParcelId: v.string(),
+  soilOrNotes: v.pipe(v.string(), v.trim()),
+  boundaryGeojson: v.pipe(v.string(), v.trim()),
+});
+export type EditLandParcelFormValues = v.InferOutput<typeof EditLandParcelSchema>;
+
+// 5. Crop Schemas
+export const CropCatalogSchema = v.object({
+  commonName: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Crop name is required.")
+  ),
+  botanicalName: v.pipe(v.string(), v.trim()),
+  variety: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Variety is required.")
+  ),
+  typicalDaysToMaturity: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Days to mature is required."),
+    v.check(
+      (val) => !Number.isNaN(parseInt(val, 10)) && parseInt(val, 10) > 0,
+      "Days to mature must be more than 0."
+    )
+  ),
+});
+export type CropCatalogFormValues = v.InferOutput<typeof CropCatalogSchema>;
+
+export const CropPlantingSchema = v.object({
+  landParcelId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Field is required.")
+  ),
+  cropCatalogId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Crop and variety is required.")
+  ),
+  seasonIdentifier: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Season is required.")
+  ),
+  status: v.picklist(
+    ["planned", "in_ground", "harvesting"],
+    "Choose a status."
+  ),
+  plantingDate: v.string(),
+  expectedHarvestDate: v.string(),
+  allocatedHectares: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Area planted is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Area planted must be more than 0."
+    )
+  ),
+  targetYieldTons: v.string(),
+});
+export type CropPlantingFormValues = v.InferOutput<typeof CropPlantingSchema>;
+
+export const CropActivitySchema = v.object({
+  plantingId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Planting is required.")
+  ),
+  activityType: v.picklist(
+    [
+      "chemical_spray",
+      "fertilization",
+      "seeding",
+      "irrigation",
+      "scouting",
+      "tillage",
+      "harvest",
+      "slashing",
+    ],
+    "Choose the type of work."
+  ),
+  supervisorWorkerId: v.string(),
+  inventoryBatchId: v.string(),
+  appliedQuantity: v.string(),
+  targetPestDisease: v.string(),
+  activeIngredient: v.string(),
+  applicationRatePerHa: v.string(),
+  waterVolumePerHa: v.string(),
+  phiDays: v.string(),
+  weatherConditions: v.string(),
+  notes: v.string(),
+  harvestCommodity: v.string(),
+  harvestQuantity: v.string(),
+  harvestQualityGrade: v.string(),
+});
+export type CropActivityFormValues = v.InferOutput<typeof CropActivitySchema>;
+
+// 6. Livestock Schemas
+export const LivestockGroupSchema = v.object({
+  trackingMode: v.picklist(["individual", "cohort_batch"]),
+  species: v.picklist(["cattle", "sheep", "goat", "pig", "chicken", "fish"]),
+  identifier: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Ear tag or group name is required.")
+  ),
+  breed: v.string(),
+  sex: v.picklist(["female", "male", "castrated_male", "mixed_flock"]),
+  headCount: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Number of animals is required."),
+    v.check(
+      (val) => !Number.isNaN(parseInt(val, 10)) && parseInt(val, 10) >= 1,
+      "There must be at least 1 animal."
+    )
+  ),
+  birthDate: v.string(),
+  rfidTag: v.string(),
+  sireId: v.string(),
+  damId: v.string(),
+  currentParcelId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Camp is required.")
+  ),
+});
+export type LivestockGroupFormValues = v.InferOutput<typeof LivestockGroupSchema>;
+
+export const LivestockMovementSchema = v.object({
+  livestockGroupId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Animal or group is required.")
+  ),
+  toParcelId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Camp to move to is required.")
+  ),
+  movementReason: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Reason for the move is required.")
+  ),
+});
+export type LivestockMovementFormValues = v.InferOutput<
+  typeof LivestockMovementSchema
+>;
+
+export const LivestockHealthSchema = v.object({
+  livestockGroupId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Animal or group is required.")
+  ),
+  treatmentType: v.picklist([
+    "vaccination",
+    "deworming",
+    "antibiotic",
+    "dipping",
+    "hoof_care",
+    "surgery",
+  ]),
+  inventoryBatchId: v.string(),
+  administeredByWorkerId: v.string(),
+  dosage: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Dosage is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Dosage must be greater than 0."
+    )
+  ),
+  dosageUnit: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Dosage unit is required.")
+  ),
+  administrationRoute: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("How it was given is required.")
+  ),
+  meatWithdrawalDays: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Days before slaughter is required.")
+  ),
+  milkWithdrawalDays: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Days before milk use is required.")
+  ),
+  supervisingVetName: v.string(),
+  vetPrescriptionNumber: v.string(),
+  notes: v.string(),
+});
+export type LivestockHealthFormValues = v.InferOutput<
+  typeof LivestockHealthSchema
+>;
+
+export const LivestockWeightSchema = v.object({
+  livestockGroupId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Animal or group is required.")
+  ),
+  weightKg: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Weight is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Weight must be greater than 0 kg."
+    )
+  ),
+  isSampleAverage: v.picklist(["false", "true"]),
+});
+export type LivestockWeightFormValues = v.InferOutput<
+  typeof LivestockWeightSchema
+>;
+
+// 7. Purchase & Receipt Upload Schema
+export const UploadReceiptSchema = v.object({
+  vendorName: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Supplier name is required.")
+  ),
+  invoiceNumber: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Invoice number is required.")
+  ),
+  purchaseDate: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Purchase date is required.")
+  ),
+  totalGrossAmount: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Total amount is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Total amount must be more than 0."
+    )
+  ),
+  paymentMethod: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Payment method is required.")
+  ),
+});
+export type UploadReceiptFormValues = v.InferOutput<typeof UploadReceiptSchema>;
+
+// 8. Purchase Line Item Allocation Schema
+export const AddPurchaseLineItemSchema = v.object({
+  purchaseId: v.pipe(v.string(), v.nonEmpty("Purchase ID is required.")),
+  lineDestination: v.picklist(
+    ["inventory_stock", "direct_crop", "direct_livestock", "farm_overhead"],
+    "Choose where this goes."
+  ),
+  description: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("What was bought is required.")
+  ),
+  quantity: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Quantity is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Quantity must be greater than 0."
+    )
+  ),
+  unitOfMeasure: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Unit is required.")
+  ),
+  unitPriceNet: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Unit price is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) >= 0,
+      "Unit price must be positive."
+    )
+  ),
+  taxRate: v.string(),
+  itemCategory: v.string(),
+  storageLocation: v.string(),
+  cropPlantingId: v.string(),
+  livestockGroupId: v.string(),
+});
+export type AddPurchaseLineItemFormValues = v.InferOutput<
+  typeof AddPurchaseLineItemSchema
+>;

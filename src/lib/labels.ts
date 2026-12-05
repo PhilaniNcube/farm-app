@@ -1,0 +1,103 @@
+export const roleLabels: Record<string, string> = {
+  owner: "Owner",
+  admin: "Administrator",
+  manager: "Manager",
+  agronomist: "Agronomist",
+  member: "Member",
+};
+
+export const permissionLabels: Record<string, string> = {
+  "farm:admin": "Full access",
+  "parcels:read": "View land",
+  "parcels:write": "Change land",
+  "crops:read": "View crops",
+  "crops:write": "Change crops",
+  "livestock:read": "View livestock",
+  "livestock:write": "Change livestock",
+  "workers:read": "View people",
+  "workers:write": "Change people",
+  "storage:read": "View purchases",
+  "storage:write": "Change purchases",
+};
+
+export const workerTypeLabels: Record<string, string> = {
+  permanent_laborer: "Permanent worker",
+  seasonal_worker: "Seasonal worker",
+  external_contractor: "Contractor",
+  attending_vet: "Veterinarian",
+};
+
+export const parcelTypeLabels: Record<string, string> = {
+  arable_field: "Field",
+  greenhouse: "Greenhouse",
+  orchard: "Orchard",
+  pasture_camp: "Grazing camp",
+  barn_shed: "Barn or shed",
+  kraal: "Kraal",
+  feedlot_pen: "Feedlot pen",
+};
+
+export const plantingStatusLabels: Record<string, string> = {
+  planned: "Planned",
+  in_ground: "Growing",
+  harvesting: "Harvesting",
+  terminated: "Finished",
+  destroyed: "Lost",
+};
+
+export const activityTypeLabels: Record<string, string> = {
+  tillage: "Tillage",
+  seeding: "Planting seed",
+  fertilization: "Fertilizer",
+  chemical_spray: "Spray",
+  irrigation: "Irrigation",
+  scouting: "Field check",
+  harvest: "Harvest",
+  slashing: "Slashing",
+};
+
+export const treatmentTypeLabels: Record<string, string> = {
+  vaccination: "Vaccination",
+  antibiotic: "Antibiotic",
+  deworming: "Deworming",
+  surgery: "Surgery",
+  hoof_care: "Hoof care",
+  dipping: "Dipping",
+};
+
+export const sexLabels: Record<string, string> = {
+  male: "Male",
+  female: "Female",
+  castrated_male: "Castrated male",
+  mixed_flock: "Mixed",
+};
+
+export const purchaseStatusLabels: Record<string, string> = {
+  draft: "Draft",
+  received: "Received",
+  paid: "Paid",
+  cancelled: "Cancelled",
+};
+
+export const lineDestinationLabels: Record<string, string> = {
+  inventory_stock: "Stock on hand",
+  direct_crop: "Crop input",
+  direct_livestock: "Livestock feed",
+  farm_overhead: "General farm cost",
+};
+
+export const itemCategoryLabels: Record<string, string> = {
+  seed: "Seed",
+  fertilizer: "Fertilizer",
+  chemical_crop: "Crop chemical",
+  veterinary_drug: "Veterinary medicine",
+  feed_ingredient: "Feed ingredient",
+  concentrate_lick: "Lick concentrate",
+  fuel: "Fuel",
+  harvested_crop: "Harvested crop",
+  animal_product: "Animal product",
+};
+
+export function plainLabel(labels: Record<string, string>, value: string) {
+  return labels[value] || value.replace(/_/g, " ");
+}

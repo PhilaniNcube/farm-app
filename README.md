@@ -1,0 +1,64 @@
+# AgriPulse OS — Multi-Tenant Farm Management Web App
+
+Built with **Next.js 16 (Cache Components & Partial Prerendering)**, **Shadcn UI & Tailwind CSS**, **Turso (`@libsql/client`) + Drizzle ORM**, **Better Auth (with Organization Plugin)**, and **Cloudflare R2 Object Storage**.
+
+---
+
+## Architectural Highlights
+
+1. **Better Auth Identity Foundation (`user`, `session`, `account`, `verification`)**
+   - Configured in `src/lib/auth.ts` and exposed at `/api/auth/[...all]`.
+2. **Multi-Tenancy via Better Auth Organization Plugin (`organization`, `member`, `invitation`)**
+   - Each `organization` represents a **Farm / Legal Entity** (`currency`, `timezone`, `legalEntityName`).
+   - Each `member` record acts as the **RBAC bridge** (`owner`, `admin`, `manager`, `agronomist`, `member`) with granular JSON permissions.
+3. **Decoupled System Identity vs. Physical Farm Labor (`farm_workers`)**
+   - Physical field laborers, seasonal harvesters, external spray contractors, and attending veterinarians are tracked in `farm_workers` without requiring email addresses or Better Auth user seats.
+4. **Crops vs. Livestock Lifecycle Separation**
+   - **Spatial Infrastructure (`land_parcels`)**: Supports hierarchical parent/child sub-camps (`parent_parcel_id`) and GeoJSON boundaries.
+   - **Crops (`crop_catalog`, `crop_plantings`, `crop_activities`, `chemical_applications`)**: Decouples static land parcels from seasonal plantings and tracks Pre-Harvest Intervals (`phi_days`).
+   - **Livestock (`livestock_groups`, `livestock_movements`, `livestock_health_treatments`, `livestock_weight_logs`)**: Unified table supporting both **individual pedigree stock** (ear tags, RFID, `sire_id`, `dam_id`) and **cohort/batch stock** (weaner herds, sheep flocks, broiler sheds).
+5. **Co-op Purchases, Cost Centers & Cloudflare R2 (`purchases`, `purchase_line_items`, `inventory_batches`)**
+   - Uses SQLite `GENERATED ALWAYS AS ... STORED` columns for net line totals and labor cost attribution.
+   - Receipts and invoices upload **straight from the browser to R2** through a short-lived presigned URL (`/api/r2/presign`), so document size is not limited by the Server Action request body. The server only receives metadata and confirms the object (farm-scoped key, size, content type) before attaching it to the purchase.
+   - If R2 is not configured, or a direct upload is blocked, the form falls back to a server-side upload (capped at 9 MB). Without R2 credentials, files are stored in `/public/uploads`.
+
+---
+
+## Cloudflare R2 Uploads
+
+Set the `R2_*` variables from `.env.example` in `.env`. `R2_PUBLIC_URL` is required: it should be the bucket's `r2.dev` domain or a custom domain attached to the bucket, otherwise saved document links are not publicly readable and direct uploads stay disabled.
+
+### Allow browser uploads (CORS)
+
+Direct browser → R2 uploads need a CORS rule on the bucket. Without it the browser blocks the `PUT` and the form silently falls back to the 10 MB server path. In the Cloudflare dashboard: **R2 → your bucket → Settings → CORS Policy → Edit**, and paste:
+
+```json
+[
+  {
+    "AllowedOrigins": [
+      "http://localhost:3000",
+      "https://your-production-domain.com"
+    ],
+    "AllowedMethods": ["GET", "PUT", "POST", "HEAD"],
+    "AllowedHeaders": ["content-type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Replace the production origin with your deployed URL. `PUT` covers the current direct upload; `POST` is there so switching to presigned POST uploads (hard `content-length-range` limits, multipart) works without editing the bucket policy again. Limits: 25 MB per file for direct uploads, 9 MB for the server fallback, and PDF/JPG/PNG/WEBP/HEIC/HEIF only.
+
+
+---
+
+## Getting Started
+
+```bash
+# 1. Initialize & seed the local SQLite/libSQL database (file:local.db)
+npm run db:seed
+
+# 2. Start the Next.js development server
+npm run dev
+```
+

@@ -1,0 +1,1507 @@
+"use server";
+
+import { cookies, headers } from "next/headers";
+import { revalidatePath, updateTag } from "next/cache";
+import { db, schema } from "@/db";
+import { eq, and } from "drizzle-orm";
+import { auth } from "./auth";
+import {
+  ACTIVE_FARM_COOKIE,
+  ACTIVE_USER_COOKIE,
+  getActiveTenantContext,
+  isDemoEnabled,
+} from "./tenant-context";
+import { uploadFarmObject, confirmR2Upload } from "./r2";
+import { MAX_SERVER_UPLOAD_BYTES, formatBytes } from "./document-upload";
+import { getRolePermissions } from "./permissions";
+
+function invalidateFarmCache(farmId: string) {
+  updateTag(`farm-${farmId}`);
+  updateTag(`farm-${farmId}-overview`);
+  updateTag(`farm-${farmId}-parcels`);
+  updateTag(`farm-${farmId}-crops`);
+  updateTag(`farm-${farmId}-livestock`);
+  updateTag(`farm-${farmId}-identity`);
+  updateTag(`farm-${farmId}-storage`);
+}
+
+// ============================================================================
+// 1. MULTI-TENANT FARM & OPERATOR CONTEXT SWITCHING
+// ============================================================================
+
+export async function switchActiveFarmAction(farmId: string) {
+  const { allFarms } = await getActiveTenantContext();
+  const isAllowed = allFarms.some((f) => f.id === farmId);
+  if (!isAllowed) {
+    throw new Error("Unauthorized: You do not have access to this farm property.");
+  }
+
+  const cookieStore = await cookies();
+  cookieStore.set(ACTIVE_FARM_COOKIE, farmId, {
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  revalidatePath("/", "layout");
+  return farmId;
+}
+
+export async function createNewFarmOrganizationAction(formData: FormData) {
+  const { user } = await getActiveTenantContext();
+  const name = String(formData.get("name") || "").trim();
+  const legalEntityName = String(formData.get("legalEntityName") || "").trim();
+  const currency = String(formData.get("currency") || "ZAR").trim();
+  const timezone = String(formData.get("timezone") || "Africa/Johannesburg").trim();
+
+  if (!name) return null;
+
+  const slug =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") +
+    "-" +
+    Math.floor(100 + Math.random() * 900);
+
+  const farmId = `farm_${Date.now()}`;
+
+  await db.insert(schema.organization).values({
+    id: farmId,
+    name,
+    slug,
+    currency,
+    timezone,
+    legalEntityName: legalEntityName || name,
+    metadata: JSON.stringify({ createdVia: "FarmOS Multi-Tenant Console" }),
+  });
+
+  await db.insert(schema.member).values({
+    id: `mem_${Date.now()}`,
+    organizationId: farmId,
+    userId: user.id,
+    role: "owner",
+    permissions: JSON.stringify(getRolePermissions("owner")),
+  });
+
+  const cookieStore = await cookies();
+  cookieStore.set(ACTIVE_FARM_COOKIE, farmId, {
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+
+  invalidateFarmCache(farmId);
+  revalidatePath("/", "layout");
+  return farmId;
+}
+
+export async function updateFarmDetailsAction(formData: FormData) {
+  const { farm, memberRole } = await getActiveTenantContext();
+
+  if (memberRole !== "owner" && memberRole !== "admin") {
+    return {
+      status: "error",
+      message:
+        "Unauthorized: Only farm owners and administrators can edit property settings.",
+    };
+  }
+
+  const farmId = String(formData.get("farmId") || farm.id).trim();
+  const name = String(formData.get("name") || "").trim();
+  const legalEntityName = String(formData.get("legalEntityName") || "").trim();
+  const currency = String(formData.get("currency") || "ZAR").trim().toUpperCase();
+  const timezone = String(formData.get("timezone") || "Africa/Johannesburg").trim();
+
+  // Location and land attributes
+  const province = String(formData.get("province") || "").trim();
+  const nearestTown = String(formData.get("nearestTown") || "").trim();
+  const totalTitleDeedHa = String(formData.get("totalTitleDeedHa") || "").trim();
+  const rainSeason = String(formData.get("rainSeason") || "").trim();
+  const vatNumber = String(formData.get("vatNumber") || "").trim();
+
+  if (!name) {
+    return {
+      status: "error",
+      message: "Farm trading name is required.",
+    };
+  }
+
+  if (!currency) {
+    return {
+      status: "error",
+      message: "Base currency is required.",
+    };
+  }
+
+  // Fetch current farm to preserve any other metadata
+  const currentFarms = await db
+    .select()
+    .from(schema.organization)
+    .where(eq(schema.organization.id, farmId));
+
+  const currentOrg = currentFarms[0];
+  if (!currentOrg) {
+    return {
+      status: "error",
+      message: "Farm property not found.",
+    };
+  }
+
+  let prevMeta: Record<string, unknown> = {};
+  try {
+    prevMeta = JSON.parse(currentOrg.metadata || "{}");
+  } catch {
+    prevMeta = {};
+  }
+
+  const updatedMeta: Record<string, unknown> = {
+    ...prevMeta,
+    province: province || undefined,
+    nearestTown: nearestTown || undefined,
+    totalTitleDeedHa: totalTitleDeedHa ? parseFloat(totalTitleDeedHa) : undefined,
+    rainSeason: rainSeason || undefined,
+    vatNumber: vatNumber || undefined,
+  };
+
+  await db
+    .update(schema.organization)
+    .set({
+      name,
+      legalEntityName: legalEntityName || name,
+      currency,
+      timezone,
+      metadata: JSON.stringify(updatedMeta),
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(schema.organization.id, farmId));
+
+  invalidateFarmCache(farmId);
+  revalidatePath("/", "layout");
+  revalidatePath(`/dashboard/${farmId}`);
+
+  return {
+    status: "success",
+    message: "Farm details and currency updated successfully.",
+  };
+}
+
+export async function registerInitialFarmAction(farmName?: string, phone?: string) {
+  const reqHeaders = await headers();
+  const session = await auth.api.getSession({ headers: reqHeaders });
+  if (!session?.user?.id) return null;
+
+  const userId = session.user.id;
+  const finalFarmName =
+    (farmName && farmName.trim()) ||
+    `${session.user.name || "Operator"}'s Farm`;
+  const farmId = `farm_${Date.now()}`;
+  const slug =
+    finalFarmName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") +
+    "-" +
+    Math.floor(100 + Math.random() * 900);
+
+  await db.insert(schema.organization).values({
+    id: farmId,
+    name: finalFarmName,
+    slug,
+    currency: "ZAR",
+    timezone: "Africa/Johannesburg",
+    legalEntityName: finalFarmName,
+    metadata: JSON.stringify({ createdVia: "Enterprise Registration" }),
+  });
+
+  await db.insert(schema.member).values({
+    id: `mem_${Date.now()}`,
+    organizationId: farmId,
+    userId: userId,
+    role: "owner",
+    permissions: JSON.stringify(getRolePermissions("owner")),
+  });
+
+  if (phone && phone.trim()) {
+    await db
+      .update(schema.user)
+      .set({ phoneNumber: phone.trim() })
+      .where(eq(schema.user.id, userId));
+  }
+
+  const cookieStore = await cookies();
+  cookieStore.set(ACTIVE_FARM_COOKIE, farmId, {
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  cookieStore.set(ACTIVE_USER_COOKIE, userId, {
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+
+  invalidateFarmCache(farmId);
+  revalidatePath("/", "layout");
+  return farmId;
+}
+
+export async function inviteSystemUserAction(formData: FormData) {
+  const { farm, user } = await getActiveTenantContext();
+  const email = String(formData.get("email") || "").trim().toLowerCase();
+  const role = String(formData.get("role") || "member").trim();
+
+  if (!email || !email.includes("@")) {
+    return {
+      status: "error",
+      message: "Please enter a valid email address.",
+    };
+  }
+
+  // Check if user is already a member of this farm
+  const existingUser = await db
+    .select()
+    .from(schema.user)
+    .where(eq(schema.user.email, email));
+
+  if (existingUser[0]) {
+    const existingMember = await db
+      .select()
+      .from(schema.member)
+      .where(
+        and(
+          eq(schema.member.organizationId, farm.id),
+          eq(schema.member.userId, existingUser[0].id)
+        )
+      );
+    if (existingMember.length > 0) {
+      return {
+        status: "error",
+        message: `${email} is already an active team member of ${farm.name}.`,
+      };
+    }
+  }
+
+  // Check if an invitation is already pending
+  const existingInvite = await db
+    .select()
+    .from(schema.invitation)
+    .where(
+      and(
+        eq(schema.invitation.organizationId, farm.id),
+        eq(schema.invitation.email, email),
+        eq(schema.invitation.status, "pending")
+      )
+    );
+
+  const inviteId =
+    existingInvite[0]?.id ||
+    `inv_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  if (existingInvite[0]) {
+    await db
+      .update(schema.invitation)
+      .set({
+        role,
+        expiresAt,
+        inviterId: user.id,
+      })
+      .where(eq(schema.invitation.id, existingInvite[0].id));
+  } else {
+    await db.insert(schema.invitation).values({
+      id: inviteId,
+      organizationId: farm.id,
+      email,
+      role,
+      status: "pending",
+      expiresAt,
+      inviterId: user.id,
+    });
+  }
+
+  invalidateFarmCache(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/identity`);
+  revalidatePath("/identity");
+  revalidatePath("/");
+
+  return {
+    status: "success",
+    message: `Invitation generated for ${email}.`,
+    inviteId,
+  };
+}
+
+export async function cancelInvitationAction(invitationId: string) {
+  const { farm } = await getActiveTenantContext();
+  await db
+    .update(schema.invitation)
+    .set({ status: "canceled" })
+    .where(
+      and(
+        eq(schema.invitation.id, invitationId),
+        eq(schema.invitation.organizationId, farm.id)
+      )
+    );
+
+  invalidateFarmCache(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/identity`);
+  revalidatePath("/identity");
+  revalidatePath("/");
+}
+
+export async function acceptInvitationAction(invitationId: string) {
+  const reqHeaders = await headers();
+  const session = await auth.api.getSession({ headers: reqHeaders });
+  let userId = session?.user?.id;
+
+  if (!userId && isDemoEnabled()) {
+    const cookieStore = await cookies();
+    userId = cookieStore.get(ACTIVE_USER_COOKIE)?.value || "usr_owner_pieter";
+  }
+
+  if (!userId) {
+    return {
+      status: "error",
+      message: "You must be signed in to accept this farm invitation.",
+    };
+  }
+
+  const [invite] = await db
+    .select()
+    .from(schema.invitation)
+    .where(eq(schema.invitation.id, invitationId));
+
+  if (!invite || invite.status !== "pending") {
+    return {
+      status: "error",
+      message: "This invitation is invalid, has expired, or was already accepted.",
+    };
+  }
+
+  if (new Date(invite.expiresAt).getTime() < Date.now()) {
+    return {
+      status: "error",
+      message: "This invitation link has expired. Please request a new invite from the farm owner.",
+    };
+  }
+
+  // Check if already a member
+  const existingMember = await db
+    .select()
+    .from(schema.member)
+    .where(
+      and(
+        eq(schema.member.organizationId, invite.organizationId),
+        eq(schema.member.userId, userId)
+      )
+    );
+
+  if (existingMember.length === 0) {
+    const permissions = getRolePermissions(invite.role);
+    await db.insert(schema.member).values({
+      id: `mem_${Date.now()}`,
+      organizationId: invite.organizationId,
+      userId,
+      role: invite.role,
+      permissions: JSON.stringify(permissions),
+    });
+  }
+
+  // Mark invitation accepted
+  await db
+    .update(schema.invitation)
+    .set({ status: "accepted" })
+    .where(eq(schema.invitation.id, invitationId));
+
+  // Switch active farm cookie
+  const cookieStore = await cookies();
+  cookieStore.set(ACTIVE_FARM_COOKIE, invite.organizationId, {
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+
+  invalidateFarmCache(invite.organizationId);
+  revalidatePath("/", "layout");
+
+  return {
+    status: "success",
+    message: "Welcome to the farm team!",
+    farmId: invite.organizationId,
+  };
+}
+
+// ============================================================================
+// 2. PHYSICAL FARM WORKERS (DECOUPLED FROM BETTER AUTH LOGINS)
+// ============================================================================
+
+export async function createFarmWorkerAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+
+  const firstName = String(formData.get("firstName") || "").trim();
+  const lastName = String(formData.get("lastName") || "").trim();
+  const employeeCode = String(formData.get("employeeCode") || "").trim();
+  const workerType = String(
+    formData.get("workerType") || "permanent_laborer"
+  ) as
+    | "permanent_laborer"
+    | "seasonal_worker"
+    | "external_contractor"
+    | "attending_vet";
+  const organizationName = String(formData.get("organizationName") || "").trim();
+
+  if (!firstName) return;
+
+  await db.insert(schema.farmWorkers).values({
+    id: `wrk_${Date.now()}`,
+    farmId: farm.id,
+    firstName,
+    lastName: lastName || null,
+    employeeCode: employeeCode || `EMP-${Math.floor(100 + Math.random() * 900)}`,
+    workerType,
+    organizationName: organizationName || null,
+    isActive: true,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/identity");
+  revalidatePath("/");
+}
+
+export async function toggleFarmWorkerStatusAction(
+  workerId: string,
+  nextStatus: boolean
+) {
+  const { farm } = await getActiveTenantContext();
+  await db
+    .update(schema.farmWorkers)
+    .set({ isActive: nextStatus })
+    .where(eq(schema.farmWorkers.id, workerId));
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/identity");
+}
+
+// ============================================================================
+// 3. SPATIAL & LAND INFRASTRUCTURE (LAND PARCELS)
+// ============================================================================
+
+export async function createLandParcelAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+
+  const name = String(formData.get("name") || "").trim();
+  const code = String(formData.get("code") || "").trim();
+  const type = String(formData.get("type") || "arable_field") as
+    | "arable_field"
+    | "greenhouse"
+    | "orchard"
+    | "pasture_camp"
+    | "barn_shed"
+    | "kraal"
+    | "feedlot_pen";
+  const areaHectares = parseFloat(String(formData.get("areaHectares") || "0"));
+  const parentParcelId = String(formData.get("parentParcelId") || "").trim();
+  const soilOrNotes = String(formData.get("soilOrNotes") || "").trim();
+  const boundaryGeojson = String(formData.get("boundaryGeojson") || "").trim();
+
+  if (!name) return;
+
+  await db.insert(schema.landParcels).values({
+    id: `prc_${Date.now()}`,
+    farmId: farm.id,
+    parentParcelId:
+      parentParcelId && parentParcelId !== "none" ? parentParcelId : null,
+    name,
+    code: code || `PRC-${Math.floor(10 + Math.random() * 90)}`,
+    type,
+    areaHectares: Number.isNaN(areaHectares) ? 0 : areaHectares,
+    boundaryGeojson: boundaryGeojson || null,
+    isActive: true,
+    metadata: JSON.stringify({
+      notes: soilOrNotes || "Standard operational parcel",
+    }),
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/parcels");
+  revalidatePath("/");
+}
+
+export async function updateLandParcelAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+
+  const parcelId = String(formData.get("parcelId") || "").trim();
+  const name = String(formData.get("name") || "").trim();
+  const code = String(formData.get("code") || "").trim();
+  const type = String(formData.get("type") || "arable_field") as
+    | "arable_field"
+    | "greenhouse"
+    | "orchard"
+    | "pasture_camp"
+    | "barn_shed"
+    | "kraal"
+    | "feedlot_pen";
+  const areaHectares = parseFloat(String(formData.get("areaHectares") || "0"));
+  const parentParcelId = String(formData.get("parentParcelId") || "").trim();
+  const soilOrNotes = String(formData.get("soilOrNotes") || "").trim();
+  const boundaryGeojson = String(formData.get("boundaryGeojson") || "").trim();
+
+  if (!parcelId || !name || Number.isNaN(areaHectares) || areaHectares <= 0) {
+    throw new Error("Invalid parcel parameters.");
+  }
+
+  const existing = await db
+    .select()
+    .from(schema.landParcels)
+    .where(
+      and(
+        eq(schema.landParcels.id, parcelId),
+        eq(schema.landParcels.farmId, farm.id)
+      )
+    )
+    .limit(1);
+
+  if (existing.length === 0) {
+    throw new Error("Land parcel not found.");
+  }
+
+  let currentMeta: Record<string, any> = {};
+  try {
+    currentMeta = JSON.parse(existing[0].metadata || "{}");
+  } catch {
+    currentMeta = {};
+  }
+  if (soilOrNotes) {
+    currentMeta.notes = soilOrNotes;
+  }
+
+  await db
+    .update(schema.landParcels)
+    .set({
+      name,
+      code: code || existing[0].code,
+      type,
+      areaHectares,
+      parentParcelId:
+        parentParcelId && parentParcelId !== "none" && parentParcelId !== parcelId
+          ? parentParcelId
+          : null,
+      boundaryGeojson: boundaryGeojson || null,
+      metadata: JSON.stringify(currentMeta),
+    })
+    .where(
+      and(
+        eq(schema.landParcels.id, parcelId),
+        eq(schema.landParcels.farmId, farm.id)
+      )
+    );
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/parcels");
+  revalidatePath("/crops");
+  revalidatePath("/livestock");
+  revalidatePath("/");
+}
+
+export async function deleteLandParcelAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+  const parcelId = String(formData.get("parcelId") || "").trim();
+  if (!parcelId) return;
+
+  const parcel = await db
+    .select()
+    .from(schema.landParcels)
+    .where(
+      and(
+        eq(schema.landParcels.id, parcelId),
+        eq(schema.landParcels.farmId, farm.id)
+      )
+    )
+    .limit(1);
+
+  if (parcel.length === 0) return;
+
+  await db
+    .delete(schema.landParcels)
+    .where(
+      and(
+        eq(schema.landParcels.id, parcelId),
+        eq(schema.landParcels.farmId, farm.id)
+      )
+    );
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/parcels");
+  revalidatePath("/crops");
+  revalidatePath("/livestock");
+  revalidatePath("/");
+}
+
+// ============================================================================
+// 4. CROPS & PLANTING LIFECYCLE
+// ============================================================================
+
+export async function createCropCatalogAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+
+  const commonName = String(formData.get("commonName") || "").trim();
+  const botanicalName = String(formData.get("botanicalName") || "").trim();
+  const variety = String(formData.get("variety") || "").trim();
+  const typicalDaysToMaturity = parseInt(
+    String(formData.get("typicalDaysToMaturity") || "120"),
+    10
+  );
+
+  if (!commonName || !variety) return;
+
+  await db.insert(schema.cropCatalog).values({
+    id: `crp_${Date.now()}`,
+    farmId: farm.id,
+    commonName,
+    botanicalName: botanicalName || null,
+    variety,
+    typicalDaysToMaturity: Number.isNaN(typicalDaysToMaturity)
+      ? 120
+      : typicalDaysToMaturity,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/crops");
+}
+
+export async function createCropPlantingAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+
+  const landParcelId = String(formData.get("landParcelId") || "").trim();
+  const cropCatalogId = String(formData.get("cropCatalogId") || "").trim();
+  const seasonIdentifier = String(
+    formData.get("seasonIdentifier") || "2026/2027 Summer"
+  ).trim();
+  const status = String(formData.get("status") || "planned") as
+    | "planned"
+    | "in_ground"
+    | "harvesting"
+    | "terminated"
+    | "destroyed";
+  const plantingDate = String(formData.get("plantingDate") || "").trim();
+  const expectedHarvestDate = String(
+    formData.get("expectedHarvestDate") || ""
+  ).trim();
+  const allocatedHectares = parseFloat(
+    String(formData.get("allocatedHectares") || "0")
+  );
+  const targetYieldTons = parseFloat(
+    String(formData.get("targetYieldTons") || "0")
+  );
+
+  if (!landParcelId || !cropCatalogId || allocatedHectares <= 0) {
+    throw new Error("Missing required planting fields or invalid hectares.");
+  }
+
+  const [parcel] = await db
+    .select()
+    .from(schema.landParcels)
+    .where(
+      and(
+        eq(schema.landParcels.id, landParcelId),
+        eq(schema.landParcels.farmId, farm.id)
+      )
+    );
+
+  if (!parcel) {
+    throw new Error("Target land parcel was not found.");
+  }
+
+  if (allocatedHectares > parcel.areaHectares) {
+    throw new Error(
+      `Allocated hectares (${allocatedHectares} ha) exceeds parcel capacity (${parcel.areaHectares} ha).`
+    );
+  }
+
+  await db.insert(schema.cropPlantings).values({
+    id: `plt_${Date.now()}`,
+    farmId: farm.id,
+    landParcelId,
+    cropCatalogId,
+    seasonIdentifier,
+    status,
+    plantingDate: plantingDate || null,
+    expectedHarvestDate: expectedHarvestDate || null,
+    allocatedHectares,
+    targetYieldTons: Number.isNaN(targetYieldTons) ? null : targetYieldTons,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/crops");
+  revalidatePath("/parcels");
+  revalidatePath("/");
+}
+
+export async function updatePlantingStatusAction(
+  plantingId: string,
+  status: "planned" | "in_ground" | "harvesting" | "terminated" | "destroyed"
+) {
+  const { farm } = await getActiveTenantContext();
+
+  await db
+    .update(schema.cropPlantings)
+    .set({
+      status,
+      actualTerminationDate:
+        status === "terminated" || status === "destroyed"
+          ? new Date().toISOString().slice(0, 10)
+          : null,
+    })
+    .where(eq(schema.cropPlantings.id, plantingId));
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/crops");
+  revalidatePath("/");
+}
+
+export async function logCropActivityAction(formData: FormData) {
+  const { farm, user } = await getActiveTenantContext();
+
+  const plantingId = String(formData.get("plantingId") || "").trim();
+  const activityType = String(formData.get("activityType") || "scouting") as
+    | "tillage"
+    | "seeding"
+    | "fertilization"
+    | "chemical_spray"
+    | "irrigation"
+    | "scouting"
+    | "harvest"
+    | "slashing";
+  const supervisorWorkerId = String(
+    formData.get("supervisorWorkerId") || ""
+  ).trim();
+  const weatherConditions = String(
+    formData.get("weatherConditions") || ""
+  ).trim();
+  let notes = String(formData.get("notes") || "").trim();
+
+  if (!plantingId) return;
+
+  const activityId = `act_${Date.now()}`;
+  const nowIso = new Date().toISOString();
+
+  // Retrieve planting and parcel details for area and crop metadata
+  const plantingRows = await db
+    .select()
+    .from(schema.cropPlantings)
+    .where(eq(schema.cropPlantings.id, plantingId))
+    .limit(1);
+
+  let parcelAreaHectares = 0;
+  if (plantingRows.length > 0) {
+    const parcelRows = await db
+      .select()
+      .from(schema.landParcels)
+      .where(eq(schema.landParcels.id, plantingRows[0].landParcelId))
+      .limit(1);
+    if (parcelRows.length > 0) {
+      parcelAreaHectares = parcelRows[0].areaHectares || 0;
+    }
+  }
+
+  // Inventory Batch deduction calculation
+  const inventoryBatchId = String(formData.get("inventoryBatchId") || "").trim();
+  const applicationRatePerHa = parseFloat(
+    String(formData.get("applicationRatePerHa") || "0")
+  );
+  let appliedQuantity = parseFloat(
+    String(formData.get("appliedQuantity") || "0")
+  );
+
+  if (
+    (Number.isNaN(appliedQuantity) || appliedQuantity <= 0) &&
+    !Number.isNaN(applicationRatePerHa) &&
+    applicationRatePerHa > 0 &&
+    parcelAreaHectares > 0
+  ) {
+    appliedQuantity = Number(
+      (applicationRatePerHa * parcelAreaHectares).toFixed(2)
+    );
+  }
+
+  // Deduct inventory batch if selected
+  if (
+    inventoryBatchId &&
+    inventoryBatchId !== "none" &&
+    !Number.isNaN(appliedQuantity) &&
+    appliedQuantity > 0
+  ) {
+    const batchRows = await db
+      .select()
+      .from(schema.inventoryBatches)
+      .where(eq(schema.inventoryBatches.id, inventoryBatchId))
+      .limit(1);
+
+    if (batchRows.length > 0) {
+      const currentQty = batchRows[0].quantityOnHand || 0;
+      const newQty = Math.max(0, currentQty - appliedQuantity);
+
+      await db
+        .update(schema.inventoryBatches)
+        .set({ quantityOnHand: newQty })
+        .where(eq(schema.inventoryBatches.id, inventoryBatchId));
+
+      await db.insert(schema.inventoryTransactions).values({
+        id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        farmId: farm.id,
+        batchId: inventoryBatchId,
+        quantityDelta: -appliedQuantity,
+        transactionType: "field_application",
+        referenceId: activityId,
+        createdBy: user.id,
+      });
+
+      // Find item name to enrich notes
+      const itemRows = await db
+        .select()
+        .from(schema.inventoryItems)
+        .where(eq(schema.inventoryItems.id, batchRows[0].itemId))
+        .limit(1);
+      const itemName = itemRows[0]?.name || "Input";
+      const uom = itemRows[0]?.unitOfMeasure || "units";
+      const deductionNote = `Used ${appliedQuantity} ${uom} of ${itemName} (batch ${batchRows[0].batchNumber || "not set"})`;
+      notes = notes ? `${notes} • ${deductionNote}` : deductionNote;
+    }
+  }
+
+  await db.insert(schema.cropActivities).values({
+    id: activityId,
+    farmId: farm.id,
+    plantingId,
+    activityType,
+    executedByUserId: user.id,
+    supervisorWorkerId:
+      supervisorWorkerId && supervisorWorkerId !== "none"
+        ? supervisorWorkerId
+        : null,
+    startedAt: nowIso,
+    completedAt: nowIso,
+    weatherConditions: weatherConditions || null,
+    notes: notes || null,
+  });
+
+  // If chemical_spray, record chemical compliance
+  if (
+    activityType === "chemical_spray" &&
+    inventoryBatchId &&
+    inventoryBatchId !== "none"
+  ) {
+    const targetPestDisease = String(
+      formData.get("targetPestDisease") || ""
+    ).trim();
+    const activeIngredient = String(
+      formData.get("activeIngredient") || ""
+    ).trim();
+    const waterVolumePerHa = parseFloat(
+      String(formData.get("waterVolumePerHa") || "150")
+    );
+    const phiDays = parseInt(String(formData.get("phiDays") || "14"), 10);
+
+    await db.insert(schema.chemicalApplications).values({
+      id: `chem_${Date.now()}`,
+      cropActivityId: activityId,
+      inventoryBatchId,
+      targetPestDisease: targetPestDisease || "General Weed / Pest Control",
+      activeIngredient: activeIngredient || "Registered Active",
+      applicationRatePerHa:
+        Number.isNaN(applicationRatePerHa) || applicationRatePerHa <= 0
+          ? 1.5
+          : applicationRatePerHa,
+      waterVolumePerHa: Number.isNaN(waterVolumePerHa) ? 150 : waterVolumePerHa,
+      phiDays: Number.isNaN(phiDays) ? 14 : phiDays,
+    });
+  }
+
+  // If seeding, advance planned planting to in_ground
+  if (activityType === "seeding" && plantingRows.length > 0) {
+    if (plantingRows[0].status === "planned") {
+      await db
+        .update(schema.cropPlantings)
+        .set({
+          status: "in_ground",
+          plantingDate: nowIso.slice(0, 10),
+        })
+        .where(eq(schema.cropPlantings.id, plantingId));
+    }
+  }
+
+  // If harvest, log production yield and advance planting status
+  if (activityType === "harvest" && plantingRows.length > 0) {
+    const harvestQuantity = parseFloat(
+      String(formData.get("harvestQuantity") || "0")
+    );
+    const harvestCommodity = String(
+      formData.get("harvestCommodity") || ""
+    ).trim();
+    const harvestQualityGrade = String(
+      formData.get("harvestQualityGrade") || ""
+    ).trim();
+
+    if (!Number.isNaN(harvestQuantity) && harvestQuantity > 0) {
+      await db.insert(schema.productionYields).values({
+        id: `yld_${Date.now()}`,
+        farmId: farm.id,
+        sourceType: "crop_planting",
+        cropPlantingId: plantingId,
+        commodityName: harvestCommodity || "Harvested Crop",
+        quantity: harvestQuantity,
+        unitOfMeasure: "ton",
+        qualityGrade: harvestQualityGrade || "Grade 1",
+        recordedBy: user.id,
+      });
+
+      if (plantingRows[0].status === "in_ground") {
+        await db
+          .update(schema.cropPlantings)
+          .set({ status: "harvesting" })
+          .where(eq(schema.cropPlantings.id, plantingId));
+      }
+    }
+  }
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/crops");
+  revalidatePath("/storage");
+  revalidatePath("/");
+}
+
+// ============================================================================
+// 5. LIVESTOCK SYSTEM (INDIVIDUALS & COHORTS)
+// ============================================================================
+
+export async function createLivestockGroupAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+
+  const trackingMode = String(
+    formData.get("trackingMode") || "individual"
+  ) as "individual" | "cohort_batch";
+  const species = String(formData.get("species") || "cattle") as
+    | "cattle"
+    | "sheep"
+    | "goat"
+    | "pig"
+    | "chicken"
+    | "fish";
+  const breed = String(formData.get("breed") || "").trim();
+  const identifier = String(formData.get("identifier") || "").trim();
+  const rfidTag = String(formData.get("rfidTag") || "").trim();
+  const sex = String(formData.get("sex") || "female") as
+    | "male"
+    | "female"
+    | "castrated_male"
+    | "mixed_flock";
+  const birthDate = String(formData.get("birthDate") || "").trim();
+  const currentParcelId = String(formData.get("currentParcelId") || "").trim();
+  const sireId = String(formData.get("sireId") || "").trim();
+  const damId = String(formData.get("damId") || "").trim();
+  const headCountRaw = parseInt(String(formData.get("headCount") || "1"), 10);
+  const headCount =
+    trackingMode === "individual"
+      ? 1
+      : Number.isNaN(headCountRaw) || headCountRaw < 1
+      ? 1
+      : headCountRaw;
+
+  if (!identifier) return;
+
+  await db.insert(schema.livestockGroups).values({
+    id: `lvs_${Date.now()}`,
+    farmId: farm.id,
+    trackingMode,
+    species,
+    breed: breed || null,
+    identifier,
+    rfidTag: rfidTag || null,
+    sex,
+    birthDate: birthDate || null,
+    sireId: sireId && sireId !== "none" ? sireId : null,
+    damId: damId && damId !== "none" ? damId : null,
+    currentParcelId:
+      currentParcelId && currentParcelId !== "none" ? currentParcelId : null,
+    initialHeadCount: headCount,
+    currentHeadCount: headCount,
+    status: "active",
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/livestock");
+  revalidatePath("/parcels");
+  revalidatePath("/");
+}
+
+export async function logLivestockMovementAction(formData: FormData) {
+  const { farm, user } = await getActiveTenantContext();
+
+  const livestockGroupId = String(formData.get("livestockGroupId") || "").trim();
+  const toParcelId = String(formData.get("toParcelId") || "").trim();
+  const movementReason = String(formData.get("movementReason") || "").trim();
+
+  if (!livestockGroupId || !toParcelId) return;
+
+  const existing = await db
+    .select()
+    .from(schema.livestockGroups)
+    .where(eq(schema.livestockGroups.id, livestockGroupId));
+  const group = existing[0];
+  if (!group) return;
+
+  await db.insert(schema.livestockMovements).values({
+    id: `mov_${Date.now()}`,
+    farmId: farm.id,
+    livestockGroupId,
+    fromParcelId: group.currentParcelId,
+    toParcelId,
+    movedByUserId: user.id,
+    headCount: group.currentHeadCount,
+    movementReason: movementReason || "Rotational grazing / camp transfer",
+  });
+
+  await db
+    .update(schema.livestockGroups)
+    .set({ currentParcelId: toParcelId })
+    .where(eq(schema.livestockGroups.id, livestockGroupId));
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/livestock");
+  revalidatePath("/parcels");
+}
+
+export async function logHealthTreatmentAction(formData: FormData) {
+  const { farm, user } = await getActiveTenantContext();
+
+  const livestockGroupId = String(formData.get("livestockGroupId") || "").trim();
+  const treatmentType = String(
+    formData.get("treatmentType") || "vaccination"
+  ) as
+    | "vaccination"
+    | "antibiotic"
+    | "deworming"
+    | "surgery"
+    | "hoof_care"
+    | "dipping";
+  const administeredByWorkerId = String(
+    formData.get("administeredByWorkerId") || ""
+  ).trim();
+  const inventoryBatchId = String(formData.get("inventoryBatchId") || "").trim();
+  const supervisingVetName = String(
+    formData.get("supervisingVetName") || ""
+  ).trim();
+  const vetPrescriptionNumber = String(
+    formData.get("vetPrescriptionNumber") || ""
+  ).trim();
+  const dosage = parseFloat(String(formData.get("dosage") || "2.0"));
+  const dosageUnit = String(formData.get("dosageUnit") || "ml").trim();
+  const administrationRoute = String(
+    formData.get("administrationRoute") || "Subcutaneous (SC)"
+  ).trim();
+  const meatWithdrawalDays = parseInt(
+    String(formData.get("meatWithdrawalDays") || "14"),
+    10
+  );
+  const milkWithdrawalDays = parseInt(
+    String(formData.get("milkWithdrawalDays") || "0"),
+    10
+  );
+  const notes = String(formData.get("notes") || "").trim();
+
+  if (!livestockGroupId) return;
+
+  await db.insert(schema.livestockHealthTreatments).values({
+    id: `hlt_${Date.now()}`,
+    farmId: farm.id,
+    livestockGroupId,
+    inventoryBatchId:
+      inventoryBatchId && inventoryBatchId !== "none" ? inventoryBatchId : null,
+    treatmentType,
+    recordedBy: user.id,
+    administeredByWorkerId:
+      administeredByWorkerId && administeredByWorkerId !== "none"
+        ? administeredByWorkerId
+        : null,
+    supervisingVetName: supervisingVetName || null,
+    vetPrescriptionNumber: vetPrescriptionNumber || null,
+    dosage: Number.isNaN(dosage) ? 2.0 : dosage,
+    dosageUnit,
+    administrationRoute,
+    meatWithdrawalDays: Number.isNaN(meatWithdrawalDays)
+      ? 0
+      : meatWithdrawalDays,
+    milkWithdrawalDays: Number.isNaN(milkWithdrawalDays)
+      ? 0
+      : milkWithdrawalDays,
+    notes: notes || null,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/livestock");
+}
+
+export async function logLivestockWeightAction(formData: FormData) {
+  const { farm, user } = await getActiveTenantContext();
+
+  const livestockGroupId = String(formData.get("livestockGroupId") || "").trim();
+  const weightKg = parseFloat(String(formData.get("weightKg") || "0"));
+  const isSampleAverage = formData.get("isSampleAverage") === "true";
+
+  if (!livestockGroupId || weightKg <= 0) return;
+
+  await db.insert(schema.livestockWeightLogs).values({
+    id: `wgt_${Date.now()}`,
+    farmId: farm.id,
+    livestockGroupId,
+    recordedBy: user.id,
+    weightKg,
+    isSampleAverage,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/livestock");
+}
+
+// ============================================================================
+// 6. CLOUDFLARE R2 STORAGE & CO-OP RECEIPT UPLOADS
+// ============================================================================
+
+export async function ensureFarmChartOfAccounts(farmId: string) {
+  const existing = await db
+    .select()
+    .from(schema.chartOfAccounts)
+    .where(eq(schema.chartOfAccounts.farmId, farmId));
+
+  if (existing.length === 0) {
+    const defaultAccounts = [
+      {
+        id: `coa_inv_asset_${farmId}`,
+        farmId,
+        accountCode: "1300",
+        name: "Agricultural Input Inventory Asset",
+        classification: "asset" as const,
+        isActive: true,
+      },
+      {
+        id: `coa_crop_direct_${farmId}`,
+        farmId,
+        accountCode: "5100",
+        name: "Direct Crop Production Inputs",
+        classification: "direct_cost_crop" as const,
+        isActive: true,
+      },
+      {
+        id: `coa_livestock_direct_${farmId}`,
+        farmId,
+        accountCode: "5200",
+        name: "Direct Livestock Feed & Veterinary",
+        classification: "direct_cost_livestock" as const,
+        isActive: true,
+      },
+      {
+        id: `coa_overhead_${farmId}`,
+        farmId,
+        accountCode: "6100",
+        name: "General Farm Overhead & Maintenance",
+        classification: "overhead_expense" as const,
+        isActive: true,
+      },
+    ];
+    await db.insert(schema.chartOfAccounts).values(defaultAccounts);
+    return defaultAccounts;
+  }
+  return existing;
+}
+
+export async function uploadReceiptAndCreatePurchaseAction(formData: FormData) {
+  const { farm, user } = await getActiveTenantContext();
+
+  const vendorName = String(formData.get("vendorName") || "").trim();
+  const invoiceNumber = String(formData.get("invoiceNumber") || "").trim();
+  const purchaseDate =
+    String(formData.get("purchaseDate") || "").trim() ||
+    new Date().toISOString().slice(0, 10);
+  const totalGrossAmount = parseFloat(
+    String(formData.get("totalGrossAmount") || "0")
+  );
+  const paymentMethod = String(formData.get("paymentMethod") || "EFT").trim();
+  const file = formData.get("receiptFile") as File | null;
+  // Set when the browser uploaded the document straight to R2 (see /api/r2/presign).
+  const receiptFileKey = String(formData.get("receiptFileKey") || "").trim();
+  const lineItemsJson = String(formData.get("lineItemsJson") || "").trim();
+
+  if (!vendorName || totalGrossAmount <= 0) return;
+
+  let receiptImageUrl: string | null = null;
+
+  if (receiptFileKey) {
+    receiptImageUrl = await confirmR2Upload({ farmId: farm.id, key: receiptFileKey });
+  }
+
+  if (!receiptImageUrl && file && file.size > 0) {
+    if (file.size > MAX_SERVER_UPLOAD_BYTES) {
+      throw new Error(
+        `That receipt is ${formatBytes(file.size)}. The largest upload we can accept right now is ${formatBytes(MAX_SERVER_UPLOAD_BYTES)}.`
+      );
+    }
+
+    const uploaded = await uploadFarmObject({
+      farmId: farm.id,
+      folder: "receipts",
+      file,
+    });
+    receiptImageUrl = uploaded.url;
+  }
+
+  const taxAmount = Number(((totalGrossAmount * 0.15) / 1.15).toFixed(2));
+  const purchaseId = `pur_${Date.now()}`;
+
+  await db.insert(schema.purchases).values({
+    id: purchaseId,
+    farmId: farm.id,
+    vendorName,
+    invoiceNumber: invoiceNumber || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
+    purchaseDate,
+    status: "received",
+    totalTaxAmount: taxAmount,
+    totalGrossAmount,
+    paymentMethod,
+    receiptImageUrl,
+    recordedBy: user.id,
+  });
+
+  if (lineItemsJson) {
+    try {
+      const parsedLines = JSON.parse(lineItemsJson);
+      if (Array.isArray(parsedLines) && parsedLines.length > 0) {
+        const accounts = await ensureFarmChartOfAccounts(farm.id);
+        for (const item of parsedLines) {
+          const dest = item.lineDestination || "inventory_stock";
+          const targetAccount =
+            accounts.find((a) => {
+              if (dest === "inventory_stock") return a.classification === "asset";
+              if (dest === "direct_crop") return a.classification === "direct_cost_crop";
+              if (dest === "direct_livestock") return a.classification === "direct_cost_livestock";
+              return a.classification === "overhead_expense";
+            }) || accounts[0];
+
+          let inventoryItemId: string | null = null;
+          let createdInventoryBatchId: string | null = null;
+          const qty = parseFloat(item.quantity) || 1;
+          const unitPrice = parseFloat(item.unitPriceNet) || 0;
+
+          if (dest === "inventory_stock") {
+            const existingItems = await db
+              .select()
+              .from(schema.inventoryItems)
+              .where(
+                and(
+                  eq(schema.inventoryItems.farmId, farm.id),
+                  eq(schema.inventoryItems.name, item.description)
+                )
+              )
+              .limit(1);
+
+            if (existingItems.length > 0) {
+              inventoryItemId = existingItems[0].id;
+            } else {
+              inventoryItemId = `inv_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
+              await db.insert(schema.inventoryItems).values({
+                id: inventoryItemId,
+                farmId: farm.id,
+                name: item.description,
+                category: item.itemCategory || "seed",
+                unitOfMeasure: item.unitOfMeasure || "unit",
+              });
+            }
+
+            createdInventoryBatchId = `bat_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
+            await db.insert(schema.inventoryBatches).values({
+              id: createdInventoryBatchId,
+              farmId: farm.id,
+              itemId: inventoryItemId,
+              batchNumber: `LOT-${Date.now().toString().slice(-6)}`,
+              quantityOnHand: qty,
+              unitCost: unitPrice,
+              storageLocation: item.storageLocation || "Main Store",
+            });
+
+            await db.insert(schema.inventoryTransactions).values({
+              id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`,
+              farmId: farm.id,
+              batchId: createdInventoryBatchId,
+              quantityDelta: qty,
+              transactionType: "purchase",
+              referenceId: purchaseId,
+              createdBy: user.id,
+            });
+          }
+
+          await db.insert(schema.purchaseLineItems).values({
+            id: `pli_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            purchaseId,
+            lineDestination: dest,
+            description: item.description,
+            quantity: qty,
+            unitOfMeasure: item.unitOfMeasure || "unit",
+            unitPriceNet: unitPrice,
+            taxRate: 0.15,
+            inventoryItemId,
+            createdInventoryBatchId,
+            cropPlantingId: item.cropPlantingId || null,
+            livestockGroupId: item.livestockGroupId || null,
+            accountId: targetAccount.id,
+          });
+        }
+      }
+    } catch {
+      // Ignore invalid initial line items JSON
+    }
+  }
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/storage");
+  revalidatePath("/");
+}
+
+export async function addPurchaseLineItemAction(formData: FormData) {
+  const { farm, user } = await getActiveTenantContext();
+
+  const purchaseId = String(formData.get("purchaseId") || "").trim();
+  const lineDestination = String(formData.get("lineDestination") || "").trim();
+  const description = String(formData.get("description") || "").trim();
+  const quantity = parseFloat(String(formData.get("quantity") || "0"));
+  const unitOfMeasure = String(formData.get("unitOfMeasure") || "unit").trim();
+  const unitPriceNet = parseFloat(String(formData.get("unitPriceNet") || "0"));
+  const taxRate = parseFloat(String(formData.get("taxRate") || "0.15"));
+  const itemCategory = (String(formData.get("itemCategory") || "seed").trim() || "seed") as any;
+  const storageLocation = String(formData.get("storageLocation") || "Main Store").trim();
+  const cropPlantingId = String(formData.get("cropPlantingId") || "").trim() || null;
+  const livestockGroupId = String(formData.get("livestockGroupId") || "").trim() || null;
+
+  if (!purchaseId || !lineDestination || !description || quantity <= 0 || unitPriceNet < 0) {
+    throw new Error("Invalid line item parameters.");
+  }
+
+  const purchase = await db
+    .select()
+    .from(schema.purchases)
+    .where(and(eq(schema.purchases.id, purchaseId), eq(schema.purchases.farmId, farm.id)))
+    .limit(1);
+
+  if (purchase.length === 0) {
+    throw new Error("Purchase not found.");
+  }
+
+  const accounts = await ensureFarmChartOfAccounts(farm.id);
+
+  let targetAccount = accounts.find((a) => {
+    if (lineDestination === "inventory_stock") return a.classification === "asset";
+    if (lineDestination === "direct_crop") return a.classification === "direct_cost_crop";
+    if (lineDestination === "direct_livestock") return a.classification === "direct_cost_livestock";
+    return a.classification === "overhead_expense";
+  });
+
+  if (!targetAccount) {
+    targetAccount = accounts[0];
+  }
+
+  let inventoryItemId: string | null = null;
+  let createdInventoryBatchId: string | null = null;
+
+  if (lineDestination === "inventory_stock") {
+    const existingItems = await db
+      .select()
+      .from(schema.inventoryItems)
+      .where(
+        and(
+          eq(schema.inventoryItems.farmId, farm.id),
+          eq(schema.inventoryItems.name, description)
+        )
+      )
+      .limit(1);
+
+    if (existingItems.length > 0) {
+      inventoryItemId = existingItems[0].id;
+    } else {
+      inventoryItemId = `inv_${Date.now()}`;
+      await db.insert(schema.inventoryItems).values({
+        id: inventoryItemId,
+        farmId: farm.id,
+        name: description,
+        category: itemCategory,
+        unitOfMeasure,
+      });
+    }
+
+    createdInventoryBatchId = `bat_${Date.now()}`;
+    await db.insert(schema.inventoryBatches).values({
+      id: createdInventoryBatchId,
+      farmId: farm.id,
+      itemId: inventoryItemId,
+      batchNumber: `LOT-${Date.now().toString().slice(-6)}`,
+      quantityOnHand: quantity,
+      unitCost: unitPriceNet,
+      storageLocation,
+    });
+
+    await db.insert(schema.inventoryTransactions).values({
+      id: `tx_${Date.now()}`,
+      farmId: farm.id,
+      batchId: createdInventoryBatchId,
+      quantityDelta: quantity,
+      transactionType: "purchase",
+      referenceId: purchaseId,
+      createdBy: user.id,
+    });
+  }
+
+  const lineId = `pli_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  await db.insert(schema.purchaseLineItems).values({
+    id: lineId,
+    purchaseId,
+    lineDestination: lineDestination as any,
+    description,
+    quantity,
+    unitOfMeasure,
+    unitPriceNet,
+    taxRate,
+    inventoryItemId,
+    createdInventoryBatchId,
+    cropPlantingId,
+    livestockGroupId,
+    accountId: targetAccount.id,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/storage");
+  revalidatePath("/");
+}
+
+export async function deletePurchaseLineItemAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+  const lineId = String(formData.get("lineId") || "").trim();
+  if (!lineId) return;
+
+  const line = await db
+    .select()
+    .from(schema.purchaseLineItems)
+    .where(eq(schema.purchaseLineItems.id, lineId))
+    .limit(1);
+
+  if (line.length === 0) return;
+
+  if (line[0].createdInventoryBatchId) {
+    await db
+      .delete(schema.inventoryTransactions)
+      .where(eq(schema.inventoryTransactions.batchId, line[0].createdInventoryBatchId));
+    await db
+      .delete(schema.inventoryBatches)
+      .where(eq(schema.inventoryBatches.id, line[0].createdInventoryBatchId));
+  }
+
+  await db
+    .delete(schema.purchaseLineItems)
+    .where(eq(schema.purchaseLineItems.id, lineId));
+
+  invalidateFarmCache(farm.id);
+  revalidatePath("/storage");
+  revalidatePath("/");
+}
+
