@@ -10,7 +10,7 @@
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:migrate:prod": "tsx --env-file=.env.production.local src/db/migrate.ts",
+    "db:migrate:prod": "tsx --env-file-if-exists=.env.production.local src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:clean-demo": "tsx src/db/clean-demo.ts",
     "db:setup": "tsx src/db/setup.ts"

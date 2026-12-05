@@ -12,12 +12,23 @@ import { db, libsqlClient } from "./index";
  * file:local.db (the default used by the app in development).
  */
 async function main() {
-  const url = process.env.TURSO_DATABASE_URL;
+  const url = (process.env.TURSO_DATABASE_URL || "").trim();
+  const authToken = (process.env.TURSO_AUTH_TOKEN || "").trim();
 
   if (!url) {
     throw new Error(
-      "TURSO_DATABASE_URL is not set. Pass the target database with --env-file, e.g. " +
-        "npx tsx --env-file=.env.production.local src/db/migrate.ts"
+      "TURSO_DATABASE_URL is not set or is empty. " +
+        "If .env.production.local came from `vercel env pull`, variables marked " +
+        "\"Sensitive\" in Vercel are written as empty strings because they cannot be " +
+        "decrypted. Copy the libsql:// URL and token from the Turso dashboard into " +
+        ".env.production.local (or export them in this shell) and run again."
+    );
+  }
+
+  if (!url.startsWith("file:") && !authToken) {
+    throw new Error(
+      "TURSO_AUTH_TOKEN is empty. A remote libsql/Turso database needs its auth token; " +
+        "create one in the Turso dashboard or with `turso db tokens create <database>`."
     );
   }
 

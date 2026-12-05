@@ -85,6 +85,14 @@ npm run db:migrate:prod
 - After editing `src/db/schema.ts`: `npm run db:generate -- --name describe_the_change`, review the SQL in `drizzle/`, commit it with the code, then run `npm run db:migrate:prod`.
 - Keep `ENABLE_DEMO=false` in production so the runtime never triggers `ensureSeeded()`.
 
+> **Getting `TURSO_DATABASE_URL is not set or is empty`?** `vercel env pull` writes empty strings for variables marked **Sensitive**, because Vercel cannot decrypt them for local use. Production is unaffected. Either paste the Turso URL/token into `.env.production.local`, or export them in the current shell — shell values take precedence over the file:
+>
+> ```powershell
+> $env:TURSO_DATABASE_URL = "libsql://your-db.turso.io"
+> $env:TURSO_AUTH_TOKEN = "your-token"
+> npm run db:migrate:prod
+> ```
+
 Local development still uses `db:seed` (which applies `src/db/raw-schema.sql`). If you prefer local to match production exactly, delete `local.db` and run the migrator against a file URL instead:
 
 ```powershell
