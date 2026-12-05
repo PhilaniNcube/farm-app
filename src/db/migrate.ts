@@ -1,0 +1,41 @@
+import path from "node:path";
+import { migrate } from "drizzle-orm/libsql/migrator";
+import { db, libsqlClient } from "./index";
+
+/**
+ * Applies the versioned migrations in ./drizzle to whatever TURSO_DATABASE_URL points at.
+ *
+ *   npm run db:migrate:prod            # uses .env.production.local
+ *   npx tsx --env-file=.env.x src/db/migrate.ts
+ *
+ * TURSO_DATABASE_URL must be set explicitly so this can never silently fall back to
+ * file:local.db (the default used by the app in development).
+ */
+async function main() {
+  const url = process.env.TURSO_DATABASE_URL;
+
+  if (!url) {
+    throw new Error(
+      "TURSO_DATABASE_URL is not set. Pass the target database with --env-file, e.g. " +
+        "npx tsx --env-file=.env.production.local src/db/migrate.ts"
+    );
+  }
+
+  let host = url;
+  try {
+    host = new URL(url).host || url;
+  } catch {
+    // Keep the raw value if it is not a URL we can parse.
+  }
+
+  console.log(`Applying migrations from ./drizzle to ${host} ...`);
+  await migrate(db, { migrationsFolder: path.join(process.cwd(), "drizzle") });
+  console.log("✅ Migrations applied successfully.");
+
+  libsqlClient.close();
+}
+
+main().catch((err) => {
+  console.error("❌ Migration failed:", err instanceof Error ? err.message : err);
+  process.exit(1);
+});

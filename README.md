@@ -62,3 +62,33 @@ npm run db:seed
 npm run dev
 ```
 
+> `db:seed` inserts **demo** farms, users and livestock, and runs unconditionally. Never run it against production; production starts empty and is set up with the migrations below.
+
+---
+
+## Database Migrations (Production)
+
+Schema changes are versioned in `drizzle/` (`0000_init.sql` is the baseline). Production runs on Turso, so the migration must be applied to the remote database with its own URL/token.
+
+```powershell
+# One-time: link this folder to the Vercel project and pull the production env vars
+npx vercel link
+npx vercel env pull .env.production.local --environment=production
+
+# Apply pending migrations to the production Turso database
+npm run db:migrate:prod
+```
+
+- `db:migrate:prod` loads `.env.production.local` and **refuses to run if `TURSO_DATABASE_URL` is missing**, so it can't fall back to `file:local.db`.
+- Safe to re-run: migrations already recorded in `__drizzle_migrations` are skipped. Running it twice is a quick way to confirm the first run took.
+- The script prints only the database host, never the token.
+- After editing `src/db/schema.ts`: `npm run db:generate -- --name describe_the_change`, review the SQL in `drizzle/`, commit it with the code, then run `npm run db:migrate:prod`.
+- Keep `ENABLE_DEMO=false` in production so the runtime never triggers `ensureSeeded()`.
+
+Local development still uses `db:seed` (which applies `src/db/raw-schema.sql`). If you prefer local to match production exactly, delete `local.db` and run the migrator against a file URL instead:
+
+```powershell
+$env:TURSO_DATABASE_URL = "file:local.db"
+npx tsx src/db/migrate.ts
+```
+
