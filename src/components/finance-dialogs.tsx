@@ -148,7 +148,7 @@ export function DeleteSaleLineButton({ lineId }: { lineId: string }) {
           });
         }
       }}
-      className="inline-flex h-7 w-7 items-center justify-center text-muted transition-colors hover:bg-surface-strong hover:text-ink-strong disabled:opacity-50 cursor-pointer"
+      className="relative inline-flex h-7 w-7 items-center justify-center text-muted transition-colors hover:bg-surface-strong hover:text-ink-strong disabled:opacity-50 cursor-pointer"
       title="Remove line"
     >
       <Trash2 className="h-3.5 w-3.5" />

@@ -412,7 +412,7 @@ export const livestockGroups = sqliteTable(
       enum: ["individual", "cohort_batch"],
     }).notNull(),
     species: text("species", {
-      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "rabbit", "fish"],
     }).notNull(),
     breed: text("breed"),
     identifier: text("identifier").notNull(),
@@ -683,7 +683,7 @@ export const purchaseLineItems = sqliteTable(
       { onDelete: "set null" }
     ),
     livestockSpecies: text("livestock_species", {
-      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "rabbit", "fish"],
     }),
     landParcelId: text("land_parcel_id").references(() => landParcels.id, {
       onDelete: "set null",
@@ -765,7 +765,7 @@ export const saleLineItems = sqliteTable(
       { onDelete: "set null" }
     ),
     livestockSpecies: text("livestock_species", {
-      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "rabbit", "fish"],
     }),
     productionYieldId: text("production_yield_id").references(
       () => productionYields.id,
@@ -837,7 +837,7 @@ export const machineryUsageLogs = sqliteTable(
       { onDelete: "set null" }
     ),
     livestockSpecies: text("livestock_species", {
-      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "rabbit", "fish"],
     }),
     landParcelId: text("land_parcel_id").references(() => landParcels.id, {
       onDelete: "set null",
@@ -883,7 +883,7 @@ export const laborAllocationLogs = sqliteTable(
       { onDelete: "set null" }
     ),
     livestockSpecies: text("livestock_species", {
-      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "rabbit", "fish"],
     }),
     landParcelId: text("land_parcel_id").references(() => landParcels.id, {
       onDelete: "set null",

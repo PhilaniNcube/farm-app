@@ -15,7 +15,9 @@ import { uploadFarmObject, confirmR2Upload } from "./r2";
 import { MAX_SERVER_UPLOAD_BYTES, formatBytes } from "./document-upload";
 import { getRolePermissions } from "./permissions";
 import {
+  LIVESTOCK_SPECIES,
   PURCHASE_STOCK_CATEGORIES,
+  type LivestockSpecies,
   type PurchaseStockCategory,
 } from "./labels";
 
@@ -988,13 +990,7 @@ export async function createLivestockGroupAction(formData: FormData) {
   const trackingMode = String(
     formData.get("trackingMode") || "individual"
   ) as "individual" | "cohort_batch";
-  const species = String(formData.get("species") || "cattle") as
-    | "cattle"
-    | "sheep"
-    | "goat"
-    | "pig"
-    | "chicken"
-    | "fish";
+  const species = String(formData.get("species") || "cattle") as LivestockSpecies;
   const breed = String(formData.get("breed") || "").trim();
   const identifier = String(formData.get("identifier") || "").trim();
   const rfidTag = String(formData.get("rfidTag") || "").trim();
@@ -1257,21 +1253,16 @@ export async function ensureFarmChartOfAccounts(farmId: string) {
   return existing;
 }
 
-const LIVESTOCK_SPECIES_SET = new Set([
-  "cattle",
-  "sheep",
-  "goat",
-  "pig",
-  "chicken",
-  "fish",
-]);
+const LIVESTOCK_SPECIES_SET = new Set<string>(LIVESTOCK_SPECIES);
 
-function normalizeLivestockSpecies(val: string | null | undefined) {
+function normalizeLivestockSpecies(
+  val: string | null | undefined
+): LivestockSpecies | null {
   const trimmed = (val || "").trim().toLowerCase();
   if (!trimmed || trimmed === "none" || !LIVESTOCK_SPECIES_SET.has(trimmed)) {
     return null;
   }
-  return trimmed as "cattle" | "sheep" | "goat" | "pig" | "chicken" | "fish";
+  return trimmed as LivestockSpecies;
 }
 
 const STOCK_CATEGORY_SET = new Set<string>(PURCHASE_STOCK_CATEGORIES);

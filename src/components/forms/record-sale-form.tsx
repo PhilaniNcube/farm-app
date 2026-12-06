@@ -480,6 +480,7 @@ export function RecordSaleForm({
                         <SelectItem value="goat">Goats</SelectItem>
                         <SelectItem value="pig">Pigs</SelectItem>
                         <SelectItem value="chicken">Poultry</SelectItem>
+                        <SelectItem value="rabbit">Rabbits</SelectItem>
                         <SelectItem value="fish">Fish</SelectItem>
                       </SelectContent>
                     </Select>

@@ -88,12 +88,25 @@ export const lineDestinationLabels: Record<string, string> = {
   farm_overhead: "General farm cost",
 };
 
+export const LIVESTOCK_SPECIES = [
+  "cattle",
+  "sheep",
+  "goat",
+  "pig",
+  "chicken",
+  "rabbit",
+  "fish",
+] as const;
+
+export type LivestockSpecies = (typeof LIVESTOCK_SPECIES)[number];
+
 export const speciesLabels: Record<string, string> = {
   cattle: "Cattle",
   sheep: "Sheep",
   goat: "Goats",
   pig: "Pigs",
   chicken: "Poultry",
+  rabbit: "Rabbits",
   fish: "Fish",
 };
 

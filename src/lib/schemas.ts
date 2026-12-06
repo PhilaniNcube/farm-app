@@ -273,7 +273,7 @@ export type CropActivityFormValues = v.InferOutput<typeof CropActivitySchema>;
 // 6. Livestock Schemas
 export const LivestockGroupSchema = v.object({
   trackingMode: v.picklist(["individual", "cohort_batch"]),
-  species: v.picklist(["cattle", "sheep", "goat", "pig", "chicken", "fish"]),
+  species: v.picklist(["cattle", "sheep", "goat", "pig", "chicken", "rabbit", "fish"]),
   identifier: v.pipe(
     v.string(),
     v.trim(),

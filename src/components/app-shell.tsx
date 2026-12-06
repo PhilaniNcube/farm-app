@@ -41,9 +41,9 @@ export function AppShell({
   ];
 
   return (
-    <div className="min-h-dvh w-full flex flex-col lg:flex-row bg-surface lg:h-dvh lg:overflow-hidden">
-      <aside className="w-full shrink-0 bg-paper border-b border-line lg:w-72 lg:h-dvh lg:border-b-0 lg:border-e flex flex-col">
-        <div className="flex-1 space-y-6 overflow-y-auto p-5">
+    <div className="relative min-h-dvh w-full flex flex-col lg:flex-row bg-surface">
+      <aside className="w-full shrink-0 bg-paper border-b border-line lg:sticky lg:inset-bs-0 lg:h-dvh lg:w-72 lg:border-b-0 lg:border-e flex flex-col">
+        <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain p-5">
           <Link href={homeHref} className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center bg-night text-white">
               <Sprout className="h-5 w-5" />
@@ -78,7 +78,7 @@ export function AppShell({
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 lg:h-dvh lg:overflow-y-auto">
+      <main className="relative min-w-0 flex-1">
         <div className="mx-auto w-full max-w-7xl p-5 sm:p-8 lg:p-10">
           {children}
         </div>

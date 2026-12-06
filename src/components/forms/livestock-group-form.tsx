@@ -182,6 +182,7 @@ export function LivestockGroupForm({
                     <SelectItem value="goat">Goat</SelectItem>
                     <SelectItem value="pig">Pig</SelectItem>
                     <SelectItem value="chicken">Chicken / Poultry</SelectItem>
+                    <SelectItem value="rabbit">Rabbit</SelectItem>
                     <SelectItem value="fish">Fish</SelectItem>
                   </SelectContent>
                 </Select>
