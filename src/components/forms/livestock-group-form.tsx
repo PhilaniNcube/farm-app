@@ -11,6 +11,7 @@ import {
   initialFormActionState,
 } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -305,11 +306,14 @@ export function LivestockGroupForm({
                 <FieldLabel htmlFor="lvs-birthDate">
                   Date born or arrived
                 </FieldLabel>
-                <Input
-                  {...field}
+                <DatePicker
                   id="lvs-birthDate"
-                  type="date"
-                  aria-invalid={fieldState.invalid}
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={fieldState.invalid}
+                  clearable
                 />
                 {fieldState.invalid && (
                   <FieldError errors={[fieldState.error]} />

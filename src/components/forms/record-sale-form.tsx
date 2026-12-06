@@ -12,6 +12,7 @@ import {
   initialFormActionState,
 } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -234,11 +235,14 @@ export function RecordSaleForm({
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel htmlFor="sale-date">Sale date</FieldLabel>
-                <Input
-                  {...field}
+                <DatePicker
                   id="sale-date"
-                  type="date"
-                  aria-invalid={fieldState.invalid}
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={fieldState.invalid}
+                  required
                 />
                 {fieldState.invalid && (
                   <FieldError errors={[fieldState.error]} />

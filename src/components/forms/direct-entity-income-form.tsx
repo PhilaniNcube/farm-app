@@ -11,6 +11,7 @@ import {
   initialFormActionState,
 } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -167,11 +168,14 @@ export function DirectEntityIncomeForm({
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel htmlFor="dinc-saleDate">Sale date</FieldLabel>
-                <Input
-                  {...field}
+                <DatePicker
                   id="dinc-saleDate"
-                  type="date"
-                  aria-invalid={fieldState.invalid}
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={fieldState.invalid}
+                  required
                 />
                 {fieldState.invalid && (
                   <FieldError errors={[fieldState.error]} />

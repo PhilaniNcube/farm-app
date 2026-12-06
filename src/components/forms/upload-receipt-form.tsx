@@ -19,6 +19,7 @@ import {
   initialFormActionState,
 } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -304,11 +305,14 @@ export function UploadReceiptForm({
                 <FieldLabel htmlFor="receipt-purchaseDate">
                   Purchase Date
                 </FieldLabel>
-                <Input
-                  {...field}
+                <DatePicker
                   id="receipt-purchaseDate"
-                  type="date"
-                  aria-invalid={fieldState.invalid}
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={fieldState.invalid}
+                  required
                 />
                 {fieldState.invalid && (
                   <FieldError errors={[fieldState.error]} />

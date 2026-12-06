@@ -21,6 +21,7 @@ import {
   initialFormActionState,
 } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -736,12 +737,14 @@ export function CropPlantingForm({
                 <FieldLabel htmlFor="planting-plantingDate">
                   Planting Date
                 </FieldLabel>
-                <Input
-                  {...field}
+                <DatePicker
                   id="planting-plantingDate"
-                  type="date"
-                  onChange={(e) => handlePlantingDateChange(e.target.value)}
-                  aria-invalid={fieldState.invalid}
+                  name={field.name}
+                  value={field.value}
+                  onChange={handlePlantingDateChange}
+                  onBlur={field.onBlur}
+                  invalid={fieldState.invalid}
+                  clearable
                 />
                 {fieldState.invalid && (
                   <FieldError errors={[fieldState.error]} />
@@ -779,11 +782,14 @@ export function CropPlantingForm({
                     </button>
                   )}
                 </div>
-                <Input
-                  {...field}
+                <DatePicker
                   id="planting-expectedHarvestDate"
-                  type="date"
-                  aria-invalid={fieldState.invalid}
+                  name={field.name}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={fieldState.invalid}
+                  clearable
                 />
                 {derivedHarvestDate && field.value === derivedHarvestDate && (
                   <p className="text-xs text-neutral-500 flex items-center gap-1">
