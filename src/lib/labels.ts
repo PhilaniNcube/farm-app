@@ -111,6 +111,18 @@ export const saleSourceTypeLabels: Record<string, string> = {
   other_income: "Other income",
 };
 
+export const PURCHASE_STOCK_CATEGORIES = [
+  "seed",
+  "fertilizer",
+  "chemical_crop",
+  "veterinary_drug",
+  "feed_ingredient",
+  "concentrate_lick",
+  "fuel",
+] as const;
+
+export type PurchaseStockCategory = (typeof PURCHASE_STOCK_CATEGORIES)[number];
+
 export const itemCategoryLabels: Record<string, string> = {
   seed: "Seed",
   fertilizer: "Fertilizer",

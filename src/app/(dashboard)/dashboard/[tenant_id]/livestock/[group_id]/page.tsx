@@ -25,6 +25,7 @@ import { DeletePurchaseLineButton } from "@/components/delete-purchase-line-butt
 import { DeleteSaleLineButton } from "@/components/finance-dialogs";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/utils";
 import {
+  itemCategoryLabels,
   lineDestinationLabels,
   plainLabel,
   purchaseStatusLabels,
@@ -123,12 +124,16 @@ async function CachedLivestockGroupDetailContent({
             entityId={group.id}
             entityLabel={groupLabel}
             currency={currency}
+            existingPurchases={data.existingPurchases}
+            mappablePurchaseLines={data.mappablePurchaseLines}
           />
           <RecordDirectIncomeDialog
             entityType="livestock_group"
             entityId={group.id}
             entityLabel={groupLabel}
             currency={currency}
+            existingSales={data.existingSales}
+            mappableSaleLines={data.mappableSaleLines}
           />
         </div>
       </section>
@@ -297,6 +302,8 @@ async function CachedLivestockGroupDetailContent({
             entityId={group.id}
             entityLabel={groupLabel}
             currency={currency}
+            existingSales={data.existingSales}
+            mappableSaleLines={data.mappableSaleLines}
           />
         </CardHeader>
         <CardContent className="pt-5">
@@ -311,6 +318,8 @@ async function CachedLivestockGroupDetailContent({
                 entityId={group.id}
                 entityLabel={groupLabel}
                 currency={currency}
+                existingSales={data.existingSales}
+                mappableSaleLines={data.mappableSaleLines}
                 buttonVariant="outline"
                 buttonLabel="Record first income"
               />
@@ -401,6 +410,8 @@ async function CachedLivestockGroupDetailContent({
             entityId={group.id}
             entityLabel={groupLabel}
             currency={currency}
+            existingPurchases={data.existingPurchases}
+            mappablePurchaseLines={data.mappablePurchaseLines}
           />
         </CardHeader>
         <CardContent className="space-y-6 pt-5">
@@ -415,6 +426,8 @@ async function CachedLivestockGroupDetailContent({
                 entityId={group.id}
                 entityLabel={groupLabel}
                 currency={currency}
+                existingPurchases={data.existingPurchases}
+                mappablePurchaseLines={data.mappablePurchaseLines}
                 buttonLabel="Add first cost"
               />
             </div>
@@ -478,6 +491,9 @@ async function CachedLivestockGroupDetailContent({
                                   lineDestinationLabels,
                                   line.lineDestination
                                 )}
+                                {line.stockCategory
+                                  ? ` · ${plainLabel(itemCategoryLabels, line.stockCategory)}`
+                                  : ""}
                               </span>
                             </td>
                             <td className="py-3 pe-4 text-end text-xs tabular-nums text-muted">

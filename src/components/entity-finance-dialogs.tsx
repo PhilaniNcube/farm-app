@@ -13,6 +13,12 @@ import {
 } from "@/components/ui/dialog";
 import { DirectEntityExpenseForm } from "@/components/forms/direct-entity-expense-form";
 import { DirectEntityIncomeForm } from "@/components/forms/direct-entity-income-form";
+import type {
+  ExistingPurchaseOption,
+  ExistingSaleOption,
+  MappablePurchaseLineOption,
+  MappableSaleLineOption,
+} from "@/lib/queries";
 
 interface EntityFinanceDialogProps {
   entityType: "crop_planting" | "livestock_group";
@@ -29,10 +35,15 @@ export function RecordDirectExpenseDialog({
   entityId,
   entityLabel,
   currency = "ZAR",
+  existingPurchases = [],
+  mappablePurchaseLines = [],
   buttonVariant = "outline",
   buttonSize = "sm",
   buttonLabel = "Add direct cost",
-}: EntityFinanceDialogProps) {
+}: EntityFinanceDialogProps & {
+  existingPurchases?: ExistingPurchaseOption[];
+  mappablePurchaseLines?: MappablePurchaseLineOption[];
+}) {
   const [open, setOpen] = React.useState(false);
 
   return (
@@ -47,9 +58,8 @@ export function RecordDirectExpenseDialog({
         <DialogHeader>
           <DialogTitle>Add direct cost</DialogTitle>
           <DialogDescription>
-            Record a supplier invoice, contractor charge, feed, vet bill or input
-            paid directly for {entityLabel}. This automatically updates Purchases
-            and Finances.
+            Record a new cost, add a line to an existing purchase, or map an
+            existing purchase line item to {entityLabel}.
           </DialogDescription>
         </DialogHeader>
         <DirectEntityExpenseForm
@@ -57,6 +67,8 @@ export function RecordDirectExpenseDialog({
           entityId={entityId}
           entityLabel={entityLabel}
           currency={currency}
+          existingPurchases={existingPurchases}
+          mappablePurchaseLines={mappablePurchaseLines}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>
@@ -69,10 +81,15 @@ export function RecordDirectIncomeDialog({
   entityId,
   entityLabel,
   currency = "ZAR",
+  existingSales = [],
+  mappableSaleLines = [],
   buttonVariant = "default",
   buttonSize = "sm",
   buttonLabel = "Record income",
-}: EntityFinanceDialogProps) {
+}: EntityFinanceDialogProps & {
+  existingSales?: ExistingSaleOption[];
+  mappableSaleLines?: MappableSaleLineOption[];
+}) {
   const [open, setOpen] = React.useState(false);
 
   return (
@@ -87,8 +104,8 @@ export function RecordDirectIncomeDialog({
         <DialogHeader>
           <DialogTitle>Record direct income</DialogTitle>
           <DialogDescription>
-            Record a sale or revenue earned directly from {entityLabel}. This
-            automatically updates Finances.
+            Record a new sale, add a line to an existing sale, or map an
+            existing sale line item to {entityLabel}.
           </DialogDescription>
         </DialogHeader>
         <DirectEntityIncomeForm
@@ -96,6 +113,8 @@ export function RecordDirectIncomeDialog({
           entityId={entityId}
           entityLabel={entityLabel}
           currency={currency}
+          existingSales={existingSales}
+          mappableSaleLines={mappableSaleLines}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>

@@ -177,7 +177,12 @@ async function CachedStorageContent({
                               className="border-b border-line last:border-b-0"
                             >
                               <td className="py-3 pe-4 text-muted">
-                                {destinationLabel(line.lineDestination)}
+                                <span>{destinationLabel(line.lineDestination)}</span>
+                                {line.stockCategory && (
+                                  <span className="block text-xs text-muted">
+                                    {categoryLabel(line.stockCategory)}
+                                  </span>
+                                )}
                               </td>
                               <td className="py-3 pe-4 text-xs">
                                 <span className="font-medium text-ink-strong">

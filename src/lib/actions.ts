@@ -14,6 +14,10 @@ import {
 import { uploadFarmObject, confirmR2Upload } from "./r2";
 import { MAX_SERVER_UPLOAD_BYTES, formatBytes } from "./document-upload";
 import { getRolePermissions } from "./permissions";
+import {
+  PURCHASE_STOCK_CATEGORIES,
+  type PurchaseStockCategory,
+} from "./labels";
 
 function invalidateFarmCache(farmId: string) {
   updateTag(`farm-${farmId}`);
@@ -1270,6 +1274,51 @@ function normalizeLivestockSpecies(val: string | null | undefined) {
   return trimmed as "cattle" | "sheep" | "goat" | "pig" | "chicken" | "fish";
 }
 
+const STOCK_CATEGORY_SET = new Set<string>(PURCHASE_STOCK_CATEGORIES);
+
+function normalizeStockCategory(
+  val: string | null | undefined
+): PurchaseStockCategory | null {
+  const trimmed = (val || "").trim();
+  if (!trimmed || trimmed === "none" || !STOCK_CATEGORY_SET.has(trimmed)) {
+    return null;
+  }
+  return trimmed as PurchaseStockCategory;
+}
+
+async function findOrCreateStockItem(params: {
+  farmId: string;
+  name: string;
+  category: PurchaseStockCategory;
+  unitOfMeasure: string;
+}) {
+  const existing = await db
+    .select()
+    .from(schema.inventoryItems)
+    .where(
+      and(
+        eq(schema.inventoryItems.farmId, params.farmId),
+        eq(schema.inventoryItems.name, params.name),
+        eq(schema.inventoryItems.category, params.category)
+      )
+    )
+    .limit(1);
+
+  if (existing.length > 0) {
+    return existing[0].id;
+  }
+
+  const inventoryItemId = `inv_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  await db.insert(schema.inventoryItems).values({
+    id: inventoryItemId,
+    farmId: params.farmId,
+    name: params.name,
+    category: params.category,
+    unitOfMeasure: params.unitOfMeasure || "unit",
+  });
+  return inventoryItemId;
+}
+
 async function resolvePurchaseLineDetails(params: {
   farmId: string;
   lineDestination: string;
@@ -1435,31 +1484,16 @@ export async function uploadReceiptAndCreatePurchaseAction(formData: FormData) {
           let createdInventoryBatchId: string | null = null;
           const qty = parseFloat(item.quantity) || 1;
           const unitPrice = parseFloat(item.unitPriceNet) || 0;
+          const stockCategory = normalizeStockCategory(item.itemCategory);
 
           if (dest === "inventory_stock") {
-            const existingItems = await db
-              .select()
-              .from(schema.inventoryItems)
-              .where(
-                and(
-                  eq(schema.inventoryItems.farmId, farm.id),
-                  eq(schema.inventoryItems.name, item.description)
-                )
-              )
-              .limit(1);
-
-            if (existingItems.length > 0) {
-              inventoryItemId = existingItems[0].id;
-            } else {
-              inventoryItemId = `inv_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
-              await db.insert(schema.inventoryItems).values({
-                id: inventoryItemId,
-                farmId: farm.id,
-                name: item.description,
-                category: item.itemCategory || "seed",
-                unitOfMeasure: item.unitOfMeasure || "unit",
-              });
-            }
+            const category = stockCategory || "seed";
+            inventoryItemId = await findOrCreateStockItem({
+              farmId: farm.id,
+              name: item.description,
+              category,
+              unitOfMeasure: item.unitOfMeasure || "unit",
+            });
 
             createdInventoryBatchId = `bat_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
             await db.insert(schema.inventoryBatches).values({
@@ -1480,6 +1514,13 @@ export async function uploadReceiptAndCreatePurchaseAction(formData: FormData) {
               transactionType: "purchase",
               referenceId: purchaseId,
               createdBy: user.id,
+            });
+          } else if (stockCategory) {
+            inventoryItemId = await findOrCreateStockItem({
+              farmId: farm.id,
+              name: item.description,
+              category: stockCategory,
+              unitOfMeasure: item.unitOfMeasure || "unit",
             });
           }
 
@@ -1522,7 +1563,8 @@ export async function addPurchaseLineItemAction(formData: FormData) {
   const unitOfMeasure = String(formData.get("unitOfMeasure") || "unit").trim();
   const unitPriceNet = parseFloat(String(formData.get("unitPriceNet") || "0"));
   const taxRate = parseFloat(String(formData.get("taxRate") || "0.15"));
-  const itemCategory = (String(formData.get("itemCategory") || "seed").trim() || "seed") as any;
+  const rawItemCategory = String(formData.get("itemCategory") || "").trim();
+  const normalizedCategory = normalizeStockCategory(rawItemCategory);
   const storageLocation = String(formData.get("storageLocation") || "Main Store").trim();
   const cropPlantingIdRaw = String(formData.get("cropPlantingId") || "").trim();
   const cropCatalogIdRaw = String(formData.get("cropCatalogId") || "").trim();
@@ -1558,29 +1600,13 @@ export async function addPurchaseLineItemAction(formData: FormData) {
   let createdInventoryBatchId: string | null = null;
 
   if (lineDestination === "inventory_stock") {
-    const existingItems = await db
-      .select()
-      .from(schema.inventoryItems)
-      .where(
-        and(
-          eq(schema.inventoryItems.farmId, farm.id),
-          eq(schema.inventoryItems.name, description)
-        )
-      )
-      .limit(1);
-
-    if (existingItems.length > 0) {
-      inventoryItemId = existingItems[0].id;
-    } else {
-      inventoryItemId = `inv_${Date.now()}`;
-      await db.insert(schema.inventoryItems).values({
-        id: inventoryItemId,
-        farmId: farm.id,
-        name: description,
-        category: itemCategory,
-        unitOfMeasure,
-      });
-    }
+    const category = normalizedCategory || "seed";
+    inventoryItemId = await findOrCreateStockItem({
+      farmId: farm.id,
+      name: description,
+      category,
+      unitOfMeasure,
+    });
 
     createdInventoryBatchId = `bat_${Date.now()}`;
     await db.insert(schema.inventoryBatches).values({
@@ -1601,6 +1627,13 @@ export async function addPurchaseLineItemAction(formData: FormData) {
       transactionType: "purchase",
       referenceId: purchaseId,
       createdBy: user.id,
+    });
+  } else if (normalizedCategory) {
+    inventoryItemId = await findOrCreateStockItem({
+      farmId: farm.id,
+      name: description,
+      category: normalizedCategory,
+      unitOfMeasure,
     });
   }
 
@@ -1992,6 +2025,19 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
     | "crop_planting"
     | "livestock_group";
   const entityId = String(formData.get("entityId") || "").trim();
+  const entryMode = (String(formData.get("entryMode") || "new_purchase").trim() ||
+    "new_purchase") as
+    | "new_purchase"
+    | "existing_purchase"
+    | "link_existing_line";
+  const existingPurchaseId = String(
+    formData.get("existingPurchaseId") || ""
+  ).trim();
+  const existingLineId = String(formData.get("existingLineId") || "").trim();
+  const isStockItem = String(formData.get("isStockItem") || "false") === "true";
+  const stockCategory = normalizeStockCategory(
+    String(formData.get("itemCategory") || "").trim()
+  );
   const vendorName = String(formData.get("vendorName") || "").trim();
   const invoiceNumber = String(formData.get("invoiceNumber") || "").trim();
   const purchaseDate =
@@ -2011,15 +2057,9 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
 
   if (
     (entityType !== "crop_planting" && entityType !== "livestock_group") ||
-    !entityId ||
-    !vendorName ||
-    !description ||
-    Number.isNaN(quantity) ||
-    quantity <= 0 ||
-    Number.isNaN(unitPriceNet) ||
-    unitPriceNet < 0
+    !entityId
   ) {
-    throw new Error("Please complete all required cost details.");
+    throw new Error("Target item is required.");
   }
 
   if (entityType === "crop_planting") {
@@ -2052,27 +2092,9 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
     }
   }
 
-  const netTotal = Number((quantity * unitPriceNet).toFixed(2));
-  const taxAmount = Number((netTotal * taxRate).toFixed(2));
-  const totalGrossAmount = Number((netTotal + taxAmount).toFixed(2));
-
-  const randSuffix = Math.random().toString(36).substring(2, 6);
-  const purchaseId = `pur_${Date.now()}_${randSuffix}`;
-
-  await db.insert(schema.purchases).values({
-    id: purchaseId,
-    farmId: farm.id,
-    vendorName,
-    invoiceNumber:
-      invoiceNumber || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
-    purchaseDate,
-    status,
-    totalTaxAmount: taxAmount,
-    totalGrossAmount,
-    paymentMethod,
-    receiptImageUrl: null,
-    recordedBy: user.id,
-  });
+  if (isStockItem && !stockCategory) {
+    throw new Error("Choose a stock type for the stock item.");
+  }
 
   const accounts = await ensureFarmChartOfAccounts(farm.id);
   const lineDestination =
@@ -2088,23 +2110,172 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
     accounts,
   });
 
-  await db.insert(schema.purchaseLineItems).values({
-    id: `pli_${Date.now()}_${randSuffix}`,
-    purchaseId,
-    lineDestination,
-    description,
-    quantity,
-    unitOfMeasure: unitOfMeasure || "unit",
-    unitPriceNet,
-    taxRate,
-    inventoryItemId: null,
-    createdInventoryBatchId: null,
-    cropPlantingId: resolved.cropPlantingId,
-    cropCatalogId: resolved.cropCatalogId,
-    livestockGroupId: resolved.livestockGroupId,
-    livestockSpecies: resolved.livestockSpecies,
-    accountId: resolved.targetAccount.id,
-  });
+  let prevCropPlantingId: string | null = null;
+  let prevLivestockGroupId: string | null = null;
+
+  if (entryMode === "link_existing_line") {
+    if (!existingLineId) {
+      throw new Error("Choose a purchase line item to map.");
+    }
+
+    const [line] = await db
+      .select()
+      .from(schema.purchaseLineItems)
+      .where(eq(schema.purchaseLineItems.id, existingLineId))
+      .limit(1);
+
+    if (!line) {
+      throw new Error("Purchase line item was not found.");
+    }
+
+    const [parentPurchase] = await db
+      .select()
+      .from(schema.purchases)
+      .where(
+        and(
+          eq(schema.purchases.id, line.purchaseId),
+          eq(schema.purchases.farmId, farm.id)
+        )
+      )
+      .limit(1);
+
+    if (!parentPurchase || parentPurchase.status === "cancelled") {
+      throw new Error("Parent purchase was not found or is cancelled.");
+    }
+
+    prevCropPlantingId = line.cropPlantingId;
+    prevLivestockGroupId = line.livestockGroupId;
+
+    if (line.createdInventoryBatchId) {
+      const batchTxs = await db
+        .select()
+        .from(schema.inventoryTransactions)
+        .where(
+          eq(schema.inventoryTransactions.batchId, line.createdInventoryBatchId)
+        );
+      if (batchTxs.some((tx) => tx.transactionType !== "purchase")) {
+        throw new Error(
+          "This stock batch has already been applied in field work or feeding and cannot be moved to a direct cost."
+        );
+      }
+
+      await db
+        .delete(schema.inventoryTransactions)
+        .where(
+          eq(schema.inventoryTransactions.batchId, line.createdInventoryBatchId)
+        );
+      await db
+        .delete(schema.inventoryBatches)
+        .where(eq(schema.inventoryBatches.id, line.createdInventoryBatchId));
+    }
+
+    const inventoryItemId =
+      isStockItem && stockCategory
+        ? await findOrCreateStockItem({
+            farmId: farm.id,
+            name: line.description,
+            category: stockCategory,
+            unitOfMeasure: line.unitOfMeasure,
+          })
+        : null;
+
+    await db
+      .update(schema.purchaseLineItems)
+      .set({
+        lineDestination,
+        inventoryItemId,
+        createdInventoryBatchId: null,
+        cropPlantingId: resolved.cropPlantingId,
+        cropCatalogId: resolved.cropCatalogId,
+        livestockGroupId: resolved.livestockGroupId,
+        livestockSpecies: resolved.livestockSpecies,
+        accountId: resolved.targetAccount.id,
+      })
+      .where(eq(schema.purchaseLineItems.id, existingLineId));
+  } else {
+    if (
+      !description ||
+      Number.isNaN(quantity) ||
+      quantity <= 0 ||
+      Number.isNaN(unitPriceNet) ||
+      unitPriceNet < 0
+    ) {
+      throw new Error("Please complete all required cost line details.");
+    }
+
+    const randSuffix = Math.random().toString(36).substring(2, 6);
+    let targetPurchaseId = existingPurchaseId;
+
+    if (entryMode === "existing_purchase") {
+      if (!existingPurchaseId) {
+        throw new Error("Choose an existing purchase.");
+      }
+      const [existingPurchase] = await db
+        .select()
+        .from(schema.purchases)
+        .where(
+          and(
+            eq(schema.purchases.id, existingPurchaseId),
+            eq(schema.purchases.farmId, farm.id)
+          )
+        )
+        .limit(1);
+      if (!existingPurchase || existingPurchase.status === "cancelled") {
+        throw new Error("Selected purchase was not found or is cancelled.");
+      }
+    } else {
+      if (!vendorName) {
+        throw new Error("Supplier or payee is required.");
+      }
+      const netTotal = Number((quantity * unitPriceNet).toFixed(2));
+      const taxAmount = Number((netTotal * taxRate).toFixed(2));
+      const totalGrossAmount = Number((netTotal + taxAmount).toFixed(2));
+
+      targetPurchaseId = `pur_${Date.now()}_${randSuffix}`;
+      await db.insert(schema.purchases).values({
+        id: targetPurchaseId,
+        farmId: farm.id,
+        vendorName,
+        invoiceNumber:
+          invoiceNumber || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
+        purchaseDate,
+        status,
+        totalTaxAmount: taxAmount,
+        totalGrossAmount,
+        paymentMethod,
+        receiptImageUrl: null,
+        recordedBy: user.id,
+      });
+    }
+
+    const inventoryItemId =
+      isStockItem && stockCategory
+        ? await findOrCreateStockItem({
+            farmId: farm.id,
+            name: description,
+            category: stockCategory,
+            unitOfMeasure: unitOfMeasure || "unit",
+          })
+        : null;
+
+    await db.insert(schema.purchaseLineItems).values({
+      id: `pli_${Date.now()}_${randSuffix}`,
+      purchaseId: targetPurchaseId,
+      lineDestination,
+      description,
+      quantity,
+      unitOfMeasure: unitOfMeasure || "unit",
+      unitPriceNet,
+      taxRate,
+      inventoryItemId,
+      createdInventoryBatchId: null,
+      cropPlantingId: resolved.cropPlantingId,
+      cropCatalogId: resolved.cropCatalogId,
+      livestockGroupId: resolved.livestockGroupId,
+      livestockSpecies: resolved.livestockSpecies,
+      accountId: resolved.targetAccount.id,
+    });
+  }
 
   invalidateFarmCache(farm.id);
   revalidatePath(`/dashboard/${farm.id}/crops`);
@@ -2114,6 +2285,12 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
       ? `/dashboard/${farm.id}/crops/${entityId}`
       : `/dashboard/${farm.id}/livestock/${entityId}`
   );
+  if (prevCropPlantingId && prevCropPlantingId !== entityId) {
+    revalidatePath(`/dashboard/${farm.id}/crops/${prevCropPlantingId}`);
+  }
+  if (prevLivestockGroupId && prevLivestockGroupId !== entityId) {
+    revalidatePath(`/dashboard/${farm.id}/livestock/${prevLivestockGroupId}`);
+  }
   revalidatePath(`/dashboard/${farm.id}/storage`);
   revalidatePath(`/dashboard/${farm.id}/finances`);
   revalidatePath("/storage");
@@ -2128,6 +2305,10 @@ export async function recordDirectEntityIncomeAction(formData: FormData) {
     | "crop_planting"
     | "livestock_group";
   const entityId = String(formData.get("entityId") || "").trim();
+  const entryMode = (String(formData.get("entryMode") || "new_sale").trim() ||
+    "new_sale") as "new_sale" | "existing_sale" | "link_existing_line";
+  const existingSaleId = String(formData.get("existingSaleId") || "").trim();
+  const existingLineId = String(formData.get("existingLineId") || "").trim();
   const sourceType = String(
     formData.get("sourceType") ||
       (entityType === "crop_planting" ? "crop_sale" : "livestock_sale")
@@ -2152,15 +2333,9 @@ export async function recordDirectEntityIncomeAction(formData: FormData) {
 
   if (
     (entityType !== "crop_planting" && entityType !== "livestock_group") ||
-    !entityId ||
-    !buyerName ||
-    !description ||
-    Number.isNaN(quantity) ||
-    quantity <= 0 ||
-    Number.isNaN(unitPriceNet) ||
-    unitPriceNet < 0
+    !entityId
   ) {
-    throw new Error("Please complete all required sale details.");
+    throw new Error("Target item is required.");
   }
 
   if (entityType === "crop_planting") {
@@ -2193,28 +2368,6 @@ export async function recordDirectEntityIncomeAction(formData: FormData) {
     }
   }
 
-  const netTotal = Number((quantity * unitPriceNet).toFixed(2));
-  const taxAmount = Number((netTotal * taxRate).toFixed(2));
-  const totalGrossAmount = Number((netTotal + taxAmount).toFixed(2));
-
-  const randSuffix = Math.random().toString(36).substring(2, 6);
-  const saleId = `sal_${Date.now()}_${randSuffix}`;
-
-  await db.insert(schema.sales).values({
-    id: saleId,
-    farmId: farm.id,
-    buyerName,
-    invoiceNumber:
-      invoiceNumber || `SL-${Math.floor(1000 + Math.random() * 9000)}`,
-    saleDate,
-    status,
-    totalTaxAmount: taxAmount,
-    totalGrossAmount,
-    paymentMethod,
-    notes: notes || null,
-    recordedBy: user.id,
-  });
-
   const accounts = await ensureFarmChartOfAccounts(farm.id);
   const resolved = await resolveSaleLineDetails({
     farmId: farm.id,
@@ -2226,21 +2379,125 @@ export async function recordDirectEntityIncomeAction(formData: FormData) {
     accounts,
   });
 
-  await db.insert(schema.saleLineItems).values({
-    id: `sli_${Date.now()}_${randSuffix}`,
-    saleId,
-    sourceType,
-    description,
-    quantity,
-    unitOfMeasure: unitOfMeasure || "unit",
-    unitPriceNet,
-    taxRate,
-    cropPlantingId: resolved.cropPlantingId,
-    cropCatalogId: resolved.cropCatalogId,
-    livestockGroupId: resolved.livestockGroupId,
-    livestockSpecies: resolved.livestockSpecies,
-    accountId: resolved.targetAccount.id,
-  });
+  let prevCropPlantingId: string | null = null;
+  let prevLivestockGroupId: string | null = null;
+
+  if (entryMode === "link_existing_line") {
+    if (!existingLineId) {
+      throw new Error("Choose a sale line item to map.");
+    }
+
+    const [line] = await db
+      .select()
+      .from(schema.saleLineItems)
+      .where(eq(schema.saleLineItems.id, existingLineId))
+      .limit(1);
+
+    if (!line) {
+      throw new Error("Sale line item was not found.");
+    }
+
+    const [parentSale] = await db
+      .select()
+      .from(schema.sales)
+      .where(
+        and(
+          eq(schema.sales.id, line.saleId),
+          eq(schema.sales.farmId, farm.id)
+        )
+      )
+      .limit(1);
+
+    if (!parentSale || parentSale.status === "cancelled") {
+      throw new Error("Parent sale was not found or is cancelled.");
+    }
+
+    prevCropPlantingId = line.cropPlantingId;
+    prevLivestockGroupId = line.livestockGroupId;
+
+    await db
+      .update(schema.saleLineItems)
+      .set({
+        sourceType,
+        cropPlantingId: resolved.cropPlantingId,
+        cropCatalogId: resolved.cropCatalogId,
+        livestockGroupId: resolved.livestockGroupId,
+        livestockSpecies: resolved.livestockSpecies,
+        accountId: resolved.targetAccount.id,
+      })
+      .where(eq(schema.saleLineItems.id, existingLineId));
+  } else {
+    if (
+      !description ||
+      Number.isNaN(quantity) ||
+      quantity <= 0 ||
+      Number.isNaN(unitPriceNet) ||
+      unitPriceNet < 0
+    ) {
+      throw new Error("Please complete all required sale line details.");
+    }
+
+    const randSuffix = Math.random().toString(36).substring(2, 6);
+    let targetSaleId = existingSaleId;
+
+    if (entryMode === "existing_sale") {
+      if (!existingSaleId) {
+        throw new Error("Choose an existing sale.");
+      }
+      const [existingSale] = await db
+        .select()
+        .from(schema.sales)
+        .where(
+          and(
+            eq(schema.sales.id, existingSaleId),
+            eq(schema.sales.farmId, farm.id)
+          )
+        )
+        .limit(1);
+      if (!existingSale || existingSale.status === "cancelled") {
+        throw new Error("Selected sale was not found or is cancelled.");
+      }
+    } else {
+      if (!buyerName) {
+        throw new Error("Buyer name is required.");
+      }
+      const netTotal = Number((quantity * unitPriceNet).toFixed(2));
+      const taxAmount = Number((netTotal * taxRate).toFixed(2));
+      const totalGrossAmount = Number((netTotal + taxAmount).toFixed(2));
+
+      targetSaleId = `sal_${Date.now()}_${randSuffix}`;
+      await db.insert(schema.sales).values({
+        id: targetSaleId,
+        farmId: farm.id,
+        buyerName,
+        invoiceNumber:
+          invoiceNumber || `SL-${Math.floor(1000 + Math.random() * 9000)}`,
+        saleDate,
+        status,
+        totalTaxAmount: taxAmount,
+        totalGrossAmount,
+        paymentMethod,
+        notes: notes || null,
+        recordedBy: user.id,
+      });
+    }
+
+    await db.insert(schema.saleLineItems).values({
+      id: `sli_${Date.now()}_${randSuffix}`,
+      saleId: targetSaleId,
+      sourceType,
+      description,
+      quantity,
+      unitOfMeasure: unitOfMeasure || "unit",
+      unitPriceNet,
+      taxRate,
+      cropPlantingId: resolved.cropPlantingId,
+      cropCatalogId: resolved.cropCatalogId,
+      livestockGroupId: resolved.livestockGroupId,
+      livestockSpecies: resolved.livestockSpecies,
+      accountId: resolved.targetAccount.id,
+    });
+  }
 
   invalidateFarmCache(farm.id);
   revalidatePath(`/dashboard/${farm.id}/crops`);
@@ -2250,6 +2507,12 @@ export async function recordDirectEntityIncomeAction(formData: FormData) {
       ? `/dashboard/${farm.id}/crops/${entityId}`
       : `/dashboard/${farm.id}/livestock/${entityId}`
   );
+  if (prevCropPlantingId && prevCropPlantingId !== entityId) {
+    revalidatePath(`/dashboard/${farm.id}/crops/${prevCropPlantingId}`);
+  }
+  if (prevLivestockGroupId && prevLivestockGroupId !== entityId) {
+    revalidatePath(`/dashboard/${farm.id}/livestock/${prevLivestockGroupId}`);
+  }
   revalidatePath(`/dashboard/${farm.id}/finances`);
   revalidatePath("/finances");
   revalidatePath("/");

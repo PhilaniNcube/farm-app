@@ -36,6 +36,11 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { formatCurrency } from "@/lib/utils";
+import {
+  PURCHASE_STOCK_CATEGORIES,
+  itemCategoryLabels,
+  plainLabel,
+} from "@/lib/labels";
 
 interface LineItemDraft {
   id: string;
@@ -449,6 +454,12 @@ export function UploadReceiptForm({
                             livestockGroupId: "none",
                             livestockSpecies:
                               val === "direct_livestock" ? "cattle" : "none",
+                            itemCategory:
+                              val === "inventory_stock"
+                                ? item.itemCategory && item.itemCategory !== "none"
+                                  ? item.itemCategory
+                                  : "seed"
+                                : "none",
                           })
                         }
                       >
@@ -486,6 +497,50 @@ export function UploadReceiptForm({
                       />
                     </div>
                   </div>
+
+                  {item.lineDestination === "inventory_stock" && (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs text-neutral-500">
+                          Type of stock
+                        </label>
+                        <Select
+                          value={item.itemCategory || "seed"}
+                          onValueChange={(val) =>
+                            handleUpdateLineDraft(item.id, {
+                              itemCategory: val,
+                            })
+                          }
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {PURCHASE_STOCK_CATEGORIES.map((category) => (
+                              <SelectItem key={category} value={category}>
+                                {plainLabel(itemCategoryLabels, category)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="text-xs text-neutral-500">
+                          Where it is kept
+                        </label>
+                        <Input
+                          value={item.storageLocation || "Main Store"}
+                          onChange={(e) =>
+                            handleUpdateLineDraft(item.id, {
+                              storageLocation: e.target.value,
+                            })
+                          }
+                          placeholder="e.g. Main Store"
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {item.lineDestination === "direct_crop" && (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -615,6 +670,35 @@ export function UploadReceiptForm({
                           </Select>
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {(item.lineDestination === "direct_crop" ||
+                    item.lineDestination === "direct_livestock") && (
+                    <div>
+                      <label className="text-xs text-neutral-500">
+                        Stock type (if stock item)
+                      </label>
+                      <Select
+                        value={item.itemCategory || "none"}
+                        onValueChange={(val) =>
+                          handleUpdateLineDraft(item.id, {
+                            itemCategory: val,
+                          })
+                        }
+                      >
+                        <SelectTrigger className="h-8 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Not a stock item</SelectItem>
+                          {PURCHASE_STOCK_CATEGORIES.map((category) => (
+                            <SelectItem key={category} value={category}>
+                              {plainLabel(itemCategoryLabels, category)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   )}
 

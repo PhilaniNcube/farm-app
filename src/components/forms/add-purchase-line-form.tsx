@@ -27,6 +27,11 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { formatCurrency } from "@/lib/utils";
+import {
+  PURCHASE_STOCK_CATEGORIES,
+  itemCategoryLabels,
+  plainLabel,
+} from "@/lib/labels";
 
 interface AddPurchaseLineFormProps {
   purchaseId: string;
@@ -97,7 +102,14 @@ export function AddPurchaseLineForm({
       formData.set("unitOfMeasure", values.unitOfMeasure);
       formData.set("unitPriceNet", values.unitPriceNet);
       formData.set("taxRate", values.taxRate || "0.15");
-      formData.set("itemCategory", values.itemCategory || "seed");
+      formData.set(
+        "itemCategory",
+        values.lineDestination === "inventory_stock"
+          ? values.itemCategory || "seed"
+          : values.itemCategory && values.itemCategory !== "none"
+            ? values.itemCategory
+            : ""
+      );
       formData.set("storageLocation", values.storageLocation || "Main Store");
       if (values.cropPlantingId && values.cropPlantingId !== "none") {
         formData.set("cropPlantingId", values.cropPlantingId);
@@ -163,8 +175,12 @@ export function AddPurchaseLineForm({
                     "livestockSpecies",
                     val === "direct_livestock" ? "cattle" : "none"
                   );
-                  if (val === "inventory_stock" && !form.getValues("itemCategory")) {
-                    form.setValue("itemCategory", "seed");
+                  if (val === "inventory_stock") {
+                    if (!form.getValues("itemCategory") || form.getValues("itemCategory") === "none") {
+                      form.setValue("itemCategory", "seed");
+                    }
+                  } else {
+                    form.setValue("itemCategory", "none");
                   }
                 }}
                 name={field.name}
@@ -235,6 +251,7 @@ export function AddPurchaseLineForm({
                       <SelectItem value="chemical_crop">Crop chemical</SelectItem>
                       <SelectItem value="veterinary_drug">Veterinary medicine</SelectItem>
                       <SelectItem value="feed_ingredient">Feed or lick</SelectItem>
+                      <SelectItem value="concentrate_lick">Lick concentrate</SelectItem>
                       <SelectItem value="fuel">Fuel</SelectItem>
                     </SelectContent>
                   </Select>
@@ -408,6 +425,38 @@ export function AddPurchaseLineForm({
               />
             )}
           </div>
+        )}
+
+        {(lineDestination === "direct_crop" ||
+          lineDestination === "direct_livestock") && (
+          <Controller
+            name="itemCategory"
+            control={form.control}
+            render={({ field }) => (
+              <Field>
+                <FieldLabel htmlFor="line-directStockType">
+                  Stock type (if stock item)
+                </FieldLabel>
+                <Select
+                  value={field.value || "none"}
+                  onValueChange={field.onChange}
+                  name={field.name}
+                >
+                  <SelectTrigger id="line-directStockType">
+                    <SelectValue placeholder="Not a stock item" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not a stock item</SelectItem>
+                    {PURCHASE_STOCK_CATEGORIES.map((category) => (
+                      <SelectItem key={category} value={category}>
+                        {plainLabel(itemCategoryLabels, category)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+          />
         )}
 
         <div className="grid grid-cols-3 gap-3">

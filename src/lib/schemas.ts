@@ -555,123 +555,232 @@ export type AddSaleLineItemFormValues = v.InferOutput<
 >;
 
 // 10. Direct Entity Expense & Income Schemas (for Crop & Livestock detail pages)
-export const DirectEntityExpenseSchema = v.object({
-  entityType: v.picklist(["crop_planting", "livestock_group"]),
-  entityId: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Target item is required.")
-  ),
-  vendorName: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Supplier or payee is required.")
-  ),
-  invoiceNumber: v.pipe(v.string(), v.trim()),
-  purchaseDate: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Date is required.")
-  ),
-  paymentMethod: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Payment method is required.")
-  ),
-  status: v.picklist(["paid", "received", "draft"], "Choose a status."),
-  description: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Description is required.")
-  ),
-  quantity: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Quantity is required."),
+export const DirectEntityExpenseSchema = v.pipe(
+  v.object({
+    entityType: v.picklist(["crop_planting", "livestock_group"]),
+    entityId: v.pipe(
+      v.string(),
+      v.trim(),
+      v.nonEmpty("Target item is required.")
+    ),
+    entryMode: v.picklist([
+      "new_purchase",
+      "existing_purchase",
+      "link_existing_line",
+    ]),
+    existingPurchaseId: v.pipe(v.string(), v.trim()),
+    existingLineId: v.pipe(v.string(), v.trim()),
+    isStockItem: v.boolean(),
+    itemCategory: v.pipe(v.string(), v.trim()),
+    vendorName: v.pipe(v.string(), v.trim()),
+    invoiceNumber: v.pipe(v.string(), v.trim()),
+    purchaseDate: v.pipe(v.string(), v.trim()),
+    paymentMethod: v.pipe(v.string(), v.trim()),
+    status: v.picklist(["paid", "received", "draft"], "Choose a status."),
+    description: v.pipe(v.string(), v.trim()),
+    quantity: v.pipe(v.string(), v.trim()),
+    unitOfMeasure: v.pipe(v.string(), v.trim()),
+    unitPriceNet: v.pipe(v.string(), v.trim()),
+    taxRate: v.pipe(v.string(), v.trim()),
+  }),
+  v.forward(
     v.check(
-      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      (val) => val.entryMode !== "new_purchase" || val.vendorName.length > 0,
+      "Supplier or payee is required."
+    ),
+    ["vendorName"]
+  ),
+  v.forward(
+    v.check(
+      (val) => val.entryMode !== "new_purchase" || val.purchaseDate.length > 0,
+      "Date is required."
+    ),
+    ["purchaseDate"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode !== "new_purchase" || val.paymentMethod.length > 0,
+      "Payment method is required."
+    ),
+    ["paymentMethod"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode !== "existing_purchase" ||
+        val.existingPurchaseId.length > 0,
+      "Choose a purchase."
+    ),
+    ["existingPurchaseId"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode !== "link_existing_line" || val.existingLineId.length > 0,
+      "Choose a purchase line item."
+    ),
+    ["existingLineId"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode === "link_existing_line" || val.description.length > 0,
+      "Description is required."
+    ),
+    ["description"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode === "link_existing_line" ||
+        (val.quantity.length > 0 &&
+          !Number.isNaN(parseFloat(val.quantity)) &&
+          parseFloat(val.quantity) > 0),
       "Quantity must be greater than 0."
-    )
+    ),
+    ["quantity"]
   ),
-  unitOfMeasure: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Unit is required.")
-  ),
-  unitPriceNet: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Unit price is required."),
+  v.forward(
     v.check(
-      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) >= 0,
-      "Unit price must be 0 or higher."
-    )
+      (val) =>
+        val.entryMode === "link_existing_line" || val.unitOfMeasure.length > 0,
+      "Unit is required."
+    ),
+    ["unitOfMeasure"]
   ),
-  taxRate: v.pipe(v.string(), v.trim()),
-});
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode === "link_existing_line" ||
+        (val.unitPriceNet.length > 0 &&
+          !Number.isNaN(parseFloat(val.unitPriceNet)) &&
+          parseFloat(val.unitPriceNet) >= 0),
+      "Unit price must be 0 or higher."
+    ),
+    ["unitPriceNet"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        !val.isStockItem ||
+        (val.itemCategory.length > 0 && val.itemCategory !== "none"),
+      "Choose the stock type."
+    ),
+    ["itemCategory"]
+  )
+);
 export type DirectEntityExpenseFormValues = v.InferOutput<
   typeof DirectEntityExpenseSchema
 >;
 
-export const DirectEntityIncomeSchema = v.object({
-  entityType: v.picklist(["crop_planting", "livestock_group"]),
-  entityId: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Target item is required.")
-  ),
-  sourceType: v.picklist(
-    ["crop_sale", "livestock_sale", "animal_product", "other_income"],
-    "Choose what was sold."
-  ),
-  buyerName: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Buyer name is required.")
-  ),
-  invoiceNumber: v.pipe(v.string(), v.trim()),
-  saleDate: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Date is required.")
-  ),
-  paymentMethod: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Payment method is required.")
-  ),
-  status: v.picklist(["paid", "invoiced", "draft"], "Choose a status."),
-  description: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Description is required.")
-  ),
-  quantity: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Quantity is required."),
+export const DirectEntityIncomeSchema = v.pipe(
+  v.object({
+    entityType: v.picklist(["crop_planting", "livestock_group"]),
+    entityId: v.pipe(
+      v.string(),
+      v.trim(),
+      v.nonEmpty("Target item is required.")
+    ),
+    entryMode: v.picklist([
+      "new_sale",
+      "existing_sale",
+      "link_existing_line",
+    ]),
+    existingSaleId: v.pipe(v.string(), v.trim()),
+    existingLineId: v.pipe(v.string(), v.trim()),
+    sourceType: v.picklist(
+      ["crop_sale", "livestock_sale", "animal_product", "other_income"],
+      "Choose what was sold."
+    ),
+    buyerName: v.pipe(v.string(), v.trim()),
+    invoiceNumber: v.pipe(v.string(), v.trim()),
+    saleDate: v.pipe(v.string(), v.trim()),
+    paymentMethod: v.pipe(v.string(), v.trim()),
+    status: v.picklist(["paid", "invoiced", "draft"], "Choose a status."),
+    description: v.pipe(v.string(), v.trim()),
+    quantity: v.pipe(v.string(), v.trim()),
+    unitOfMeasure: v.pipe(v.string(), v.trim()),
+    unitPriceNet: v.pipe(v.string(), v.trim()),
+    taxRate: v.pipe(v.string(), v.trim()),
+    notes: v.pipe(v.string(), v.trim()),
+  }),
+  v.forward(
     v.check(
-      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      (val) => val.entryMode !== "new_sale" || val.buyerName.length > 0,
+      "Buyer name is required."
+    ),
+    ["buyerName"]
+  ),
+  v.forward(
+    v.check(
+      (val) => val.entryMode !== "new_sale" || val.saleDate.length > 0,
+      "Date is required."
+    ),
+    ["saleDate"]
+  ),
+  v.forward(
+    v.check(
+      (val) => val.entryMode !== "new_sale" || val.paymentMethod.length > 0,
+      "Payment method is required."
+    ),
+    ["paymentMethod"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode !== "existing_sale" || val.existingSaleId.length > 0,
+      "Choose a sale."
+    ),
+    ["existingSaleId"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode !== "link_existing_line" || val.existingLineId.length > 0,
+      "Choose a sale line item."
+    ),
+    ["existingLineId"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode === "link_existing_line" || val.description.length > 0,
+      "Description is required."
+    ),
+    ["description"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode === "link_existing_line" ||
+        (val.quantity.length > 0 &&
+          !Number.isNaN(parseFloat(val.quantity)) &&
+          parseFloat(val.quantity) > 0),
       "Quantity must be greater than 0."
-    )
+    ),
+    ["quantity"]
   ),
-  unitOfMeasure: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Unit is required.")
-  ),
-  unitPriceNet: v.pipe(
-    v.string(),
-    v.trim(),
-    v.nonEmpty("Unit price is required."),
+  v.forward(
     v.check(
-      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) >= 0,
-      "Unit price must be 0 or higher."
-    )
+      (val) =>
+        val.entryMode === "link_existing_line" || val.unitOfMeasure.length > 0,
+      "Unit is required."
+    ),
+    ["unitOfMeasure"]
   ),
-  taxRate: v.pipe(v.string(), v.trim()),
-  notes: v.pipe(v.string(), v.trim()),
-});
+  v.forward(
+    v.check(
+      (val) =>
+        val.entryMode === "link_existing_line" ||
+        (val.unitPriceNet.length > 0 &&
+          !Number.isNaN(parseFloat(val.unitPriceNet)) &&
+          parseFloat(val.unitPriceNet) >= 0),
+      "Unit price must be 0 or higher."
+    ),
+    ["unitPriceNet"]
+  )
+);
 export type DirectEntityIncomeFormValues = v.InferOutput<
   typeof DirectEntityIncomeSchema
 >;

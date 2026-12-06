@@ -25,6 +25,7 @@ import { DeleteSaleLineButton } from "@/components/finance-dialogs";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/utils";
 import {
   activityTypeLabels,
+  itemCategoryLabels,
   lineDestinationLabels,
   plainLabel,
   plantingStatusLabels,
@@ -118,12 +119,16 @@ async function CachedCropPlantingDetailContent({
             entityId={planting.id}
             entityLabel={plantingLabel}
             currency={currency}
+            existingPurchases={data.existingPurchases}
+            mappablePurchaseLines={data.mappablePurchaseLines}
           />
           <RecordDirectIncomeDialog
             entityType="crop_planting"
             entityId={planting.id}
             entityLabel={plantingLabel}
             currency={currency}
+            existingSales={data.existingSales}
+            mappableSaleLines={data.mappableSaleLines}
           />
         </div>
       </section>
@@ -259,6 +264,8 @@ async function CachedCropPlantingDetailContent({
             entityId={planting.id}
             entityLabel={plantingLabel}
             currency={currency}
+            existingSales={data.existingSales}
+            mappableSaleLines={data.mappableSaleLines}
           />
         </CardHeader>
         <CardContent className="pt-5">
@@ -272,6 +279,8 @@ async function CachedCropPlantingDetailContent({
                 entityId={planting.id}
                 entityLabel={plantingLabel}
                 currency={currency}
+                existingSales={data.existingSales}
+                mappableSaleLines={data.mappableSaleLines}
                 buttonVariant="outline"
                 buttonLabel="Record first sale"
               />
@@ -362,6 +371,8 @@ async function CachedCropPlantingDetailContent({
             entityId={planting.id}
             entityLabel={plantingLabel}
             currency={currency}
+            existingPurchases={data.existingPurchases}
+            mappablePurchaseLines={data.mappablePurchaseLines}
           />
         </CardHeader>
         <CardContent className="space-y-6 pt-5">
@@ -375,6 +386,8 @@ async function CachedCropPlantingDetailContent({
                 entityId={planting.id}
                 entityLabel={plantingLabel}
                 currency={currency}
+                existingPurchases={data.existingPurchases}
+                mappablePurchaseLines={data.mappablePurchaseLines}
                 buttonLabel="Add first cost"
               />
             </div>
@@ -438,6 +451,9 @@ async function CachedCropPlantingDetailContent({
                                   lineDestinationLabels,
                                   line.lineDestination
                                 )}
+                                {line.stockCategory
+                                  ? ` · ${plainLabel(itemCategoryLabels, line.stockCategory)}`
+                                  : ""}
                               </span>
                             </td>
                             <td className="py-3 pe-4 text-end text-xs tabular-nums text-muted">

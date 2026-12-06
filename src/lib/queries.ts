@@ -676,6 +676,7 @@ export async function getCachedStorageAndPurchases(farmId: string) {
   const cropById = new Map(crops.map((c) => [c.id, c]));
   const plantingOptById = new Map(cropPlantingOptions.map((p) => [p.id, p]));
   const livestockOptById = new Map(livestockOptions.map((l) => [l.id, l]));
+  const itemById = new Map(items.map((i) => [i.id, i]));
 
   return {
     purchases: purchases.map((p) => ({
@@ -709,6 +710,10 @@ export async function getCachedStorageAndPurchases(farmId: string) {
 
           return {
             ...l,
+            stockCategory:
+              (l.inventoryItemId
+                ? itemById.get(l.inventoryItemId)?.category
+                : null) ?? null,
             unitLabel,
             linkedTargetLabel:
               plantingOpt?.label || livestockOpt?.label || null,
@@ -858,6 +863,290 @@ export async function getCachedFarmFinances(farmId: string) {
   };
 }
 
+export interface ExistingPurchaseOption {
+  id: string;
+  vendorName: string;
+  invoiceNumber: string | null;
+  purchaseDate: string;
+  status: string;
+  totalGrossAmount: number;
+  itemisedNet: number;
+  lineCount: number;
+}
+
+export interface MappablePurchaseLineOption {
+  id: string;
+  purchaseId: string;
+  vendorName: string;
+  invoiceNumber: string | null;
+  purchaseDate: string;
+  description: string;
+  quantity: number;
+  unitOfMeasure: string;
+  unitPriceNet: number;
+  amountNet: number;
+  lineDestination: string;
+  currentAllocationLabel: string;
+  stockCategory: string | null;
+  isStockItem: boolean;
+}
+
+export interface ExistingSaleOption {
+  id: string;
+  buyerName: string;
+  invoiceNumber: string | null;
+  saleDate: string;
+  status: string;
+  totalGrossAmount: number;
+  itemisedNet: number;
+  lineCount: number;
+}
+
+export interface MappableSaleLineOption {
+  id: string;
+  saleId: string;
+  buyerName: string;
+  invoiceNumber: string | null;
+  saleDate: string;
+  description: string;
+  sourceType: string;
+  quantity: number;
+  unitOfMeasure: string;
+  unitPriceNet: number;
+  amountNet: number;
+  currentAllocationLabel: string;
+}
+
+function buildDirectEntityMappingOptions(params: {
+  entityType: "crop_planting" | "livestock_group";
+  entityId: string;
+  purchases: (typeof schema.purchases.$inferSelect)[];
+  purchaseLines: (typeof schema.purchaseLineItems.$inferSelect)[];
+  sales: (typeof schema.sales.$inferSelect)[];
+  saleLines: (typeof schema.saleLineItems.$inferSelect)[];
+  inventoryTransactions: (typeof schema.inventoryTransactions.$inferSelect)[];
+  batches: (typeof schema.inventoryBatches.$inferSelect)[];
+  items: (typeof schema.inventoryItems.$inferSelect)[];
+  catalog: (typeof schema.cropCatalog.$inferSelect)[];
+  plantings: (typeof schema.cropPlantings.$inferSelect)[];
+  parcels: (typeof schema.landParcels.$inferSelect)[];
+  livestockGroups: (typeof schema.livestockGroups.$inferSelect)[];
+}) {
+  const cropById = new Map(params.catalog.map((c) => [c.id, c]));
+  const plantingById = new Map(params.plantings.map((p) => [p.id, p]));
+  const parcelById = new Map(params.parcels.map((p) => [p.id, p]));
+  const livestockById = new Map(params.livestockGroups.map((g) => [g.id, g]));
+  const batchById = new Map(params.batches.map((b) => [b.id, b]));
+  const itemById = new Map(params.items.map((i) => [i.id, i]));
+
+  const usedBatchIds = new Set(
+    params.inventoryTransactions
+      .filter((tx) => tx.transactionType !== "purchase")
+      .map((tx) => tx.batchId)
+  );
+
+  function formatAllocationLabel(line: {
+    lineDestination?: string;
+    cropPlantingId: string | null;
+    cropCatalogId: string | null;
+    livestockGroupId: string | null;
+    livestockSpecies: string | null;
+  }): string {
+    if (line.lineDestination === "inventory_stock") {
+      return "Stock on hand";
+    }
+    if (line.cropPlantingId) {
+      const p = plantingById.get(line.cropPlantingId);
+      if (p) {
+        const crop = cropById.get(p.cropCatalogId);
+        const parcel = parcelById.get(p.landParcelId);
+        return `${crop?.commonName || "Crop"} (${parcel?.name || "Field"} · ${p.seasonIdentifier})`;
+      }
+    }
+    if (line.cropCatalogId) {
+      const crop = cropById.get(line.cropCatalogId);
+      if (crop) return crop.commonName;
+    }
+    if (line.livestockGroupId) {
+      const g = livestockById.get(line.livestockGroupId);
+      if (g) {
+        return `${g.identifier} (${speciesLabels[g.species] || g.species})`;
+      }
+    }
+    if (line.livestockSpecies) {
+      return speciesLabels[line.livestockSpecies] || line.livestockSpecies;
+    }
+    return line.lineDestination === "farm_overhead"
+      ? "General farm cost"
+      : "Unassigned";
+  }
+
+  const purchaseById = new Map(params.purchases.map((p) => [p.id, p]));
+  const linesByPurchaseId = new Map<
+    string,
+    (typeof schema.purchaseLineItems.$inferSelect)[]
+  >();
+  for (const line of params.purchaseLines) {
+    const arr = linesByPurchaseId.get(line.purchaseId) ?? [];
+    arr.push(line);
+    linesByPurchaseId.set(line.purchaseId, arr);
+  }
+
+  const existingPurchases: ExistingPurchaseOption[] = params.purchases
+    .filter((p) => p.status !== "cancelled")
+    .sort((a, b) => b.purchaseDate.localeCompare(a.purchaseDate))
+    .map((p) => {
+      const lines = linesByPurchaseId.get(p.id) ?? [];
+      const itemisedNet = roundCurrency(
+        lines.reduce(
+          (sum, l) => sum + (l.lineTotalNet ?? l.quantity * l.unitPriceNet),
+          0
+        )
+      );
+      return {
+        id: p.id,
+        vendorName: p.vendorName,
+        invoiceNumber: p.invoiceNumber,
+        purchaseDate: p.purchaseDate,
+        status: p.status,
+        totalGrossAmount: p.totalGrossAmount,
+        itemisedNet,
+        lineCount: lines.length,
+      };
+    });
+
+  const mappablePurchaseLines: MappablePurchaseLineOption[] = params.purchaseLines
+    .filter((line) => {
+      const parent = purchaseById.get(line.purchaseId);
+      if (!parent || parent.status === "cancelled") return false;
+      if (
+        params.entityType === "crop_planting" &&
+        line.cropPlantingId === params.entityId &&
+        line.lineDestination !== "inventory_stock"
+      ) {
+        return false;
+      }
+      if (
+        params.entityType === "livestock_group" &&
+        line.livestockGroupId === params.entityId &&
+        line.lineDestination !== "inventory_stock"
+      ) {
+        return false;
+      }
+      if (line.lineDestination === "inventory_stock" && line.createdInventoryBatchId) {
+        if (usedBatchIds.has(line.createdInventoryBatchId)) return false;
+        const batch = batchById.get(line.createdInventoryBatchId);
+        if (batch && batch.quantityOnHand < line.quantity) return false;
+      }
+      return true;
+    })
+    .map((line) => {
+      const parent = purchaseById.get(line.purchaseId)!;
+      const item = line.inventoryItemId
+        ? itemById.get(line.inventoryItemId)
+        : undefined;
+      return {
+        id: line.id,
+        purchaseId: line.purchaseId,
+        vendorName: parent.vendorName,
+        invoiceNumber: parent.invoiceNumber,
+        purchaseDate: parent.purchaseDate,
+        description: line.description,
+        quantity: line.quantity,
+        unitOfMeasure: line.unitOfMeasure,
+        unitPriceNet: line.unitPriceNet,
+        amountNet: roundCurrency(
+          line.lineTotalNet ?? line.quantity * line.unitPriceNet
+        ),
+        lineDestination: line.lineDestination,
+        currentAllocationLabel: formatAllocationLabel(line),
+        stockCategory: item?.category ?? null,
+        isStockItem: Boolean(line.inventoryItemId || item),
+      };
+    })
+    .sort((a, b) => b.purchaseDate.localeCompare(a.purchaseDate));
+
+  const saleById = new Map(params.sales.map((s) => [s.id, s]));
+  const linesBySaleId = new Map<
+    string,
+    (typeof schema.saleLineItems.$inferSelect)[]
+  >();
+  for (const line of params.saleLines) {
+    const arr = linesBySaleId.get(line.saleId) ?? [];
+    arr.push(line);
+    linesBySaleId.set(line.saleId, arr);
+  }
+
+  const existingSales: ExistingSaleOption[] = params.sales
+    .filter((s) => s.status !== "cancelled")
+    .sort((a, b) => b.saleDate.localeCompare(a.saleDate))
+    .map((s) => {
+      const lines = linesBySaleId.get(s.id) ?? [];
+      const itemisedNet = roundCurrency(
+        lines.reduce(
+          (sum, l) => sum + (l.lineTotalNet ?? l.quantity * l.unitPriceNet),
+          0
+        )
+      );
+      return {
+        id: s.id,
+        buyerName: s.buyerName,
+        invoiceNumber: s.invoiceNumber,
+        saleDate: s.saleDate,
+        status: s.status,
+        totalGrossAmount: s.totalGrossAmount,
+        itemisedNet,
+        lineCount: lines.length,
+      };
+    });
+
+  const mappableSaleLines: MappableSaleLineOption[] = params.saleLines
+    .filter((line) => {
+      const parent = saleById.get(line.saleId);
+      if (!parent || parent.status === "cancelled") return false;
+      if (
+        params.entityType === "crop_planting" &&
+        line.cropPlantingId === params.entityId
+      ) {
+        return false;
+      }
+      if (
+        params.entityType === "livestock_group" &&
+        line.livestockGroupId === params.entityId
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .map((line) => {
+      const parent = saleById.get(line.saleId)!;
+      return {
+        id: line.id,
+        saleId: line.saleId,
+        buyerName: parent.buyerName,
+        invoiceNumber: parent.invoiceNumber,
+        saleDate: parent.saleDate,
+        description: line.description,
+        sourceType: line.sourceType,
+        quantity: line.quantity,
+        unitOfMeasure: line.unitOfMeasure,
+        unitPriceNet: line.unitPriceNet,
+        amountNet: roundCurrency(
+          line.lineTotalNet ?? line.quantity * line.unitPriceNet
+        ),
+        currentAllocationLabel: formatAllocationLabel(line),
+      };
+    })
+    .sort((a, b) => b.saleDate.localeCompare(a.saleDate));
+
+  return {
+    existingPurchases,
+    mappablePurchaseLines,
+    existingSales,
+    mappableSaleLines,
+  };
+}
+
 function roundCurrency(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
@@ -892,14 +1181,14 @@ export async function getCachedCropPlantingDetail(
 
   const [
     catalog,
+    allPlantings,
     parcels,
     activities,
     chemApps,
     yields,
     purchases,
     sales,
-    purchaseLines,
-    saleLines,
+    allLivestockGroups,
     inventoryTransactions,
     batches,
     items,
@@ -910,6 +1199,7 @@ export async function getCachedCropPlantingDetail(
     users,
   ] = await Promise.all([
     db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
+    db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
     db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
     db
       .select()
@@ -934,14 +1224,7 @@ export async function getCachedCropPlantingDetail(
       .orderBy(desc(schema.productionYields.harvestedAt)),
     db.select().from(schema.purchases).where(eq(schema.purchases.farmId, farmId)),
     db.select().from(schema.sales).where(eq(schema.sales.farmId, farmId)),
-    db
-      .select()
-      .from(schema.purchaseLineItems)
-      .where(eq(schema.purchaseLineItems.cropPlantingId, plantingId)),
-    db
-      .select()
-      .from(schema.saleLineItems)
-      .where(eq(schema.saleLineItems.cropPlantingId, plantingId)),
+    db.select().from(schema.livestockGroups).where(eq(schema.livestockGroups.farmId, farmId)),
     db
       .select()
       .from(schema.inventoryTransactions)
@@ -974,6 +1257,30 @@ export async function getCachedCropPlantingDetail(
     db.select().from(schema.user),
   ]);
 
+  const purchaseIds = purchases.map((p) => p.id);
+  const saleIds = sales.map((s) => s.id);
+  const [allPurchaseLines, allSaleLines] = await Promise.all([
+    purchaseIds.length > 0
+      ? db
+          .select()
+          .from(schema.purchaseLineItems)
+          .where(inArray(schema.purchaseLineItems.purchaseId, purchaseIds))
+      : Promise.resolve([]),
+    saleIds.length > 0
+      ? db
+          .select()
+          .from(schema.saleLineItems)
+          .where(inArray(schema.saleLineItems.saleId, saleIds))
+      : Promise.resolve([]),
+  ]);
+
+  const purchaseLines = allPurchaseLines.filter(
+    (l) => l.cropPlantingId === plantingId
+  );
+  const saleLines = allSaleLines.filter(
+    (l) => l.cropPlantingId === plantingId
+  );
+
   const crop = catalog.find((c) => c.id === planting.cropCatalogId) || null;
   const parcel = parcels.find((p) => p.id === planting.landParcelId) || null;
   const purchaseById = new Map(purchases.map((p) => [p.id, p]));
@@ -1001,6 +1308,9 @@ export async function getCachedCropPlantingDetail(
       );
       return {
         ...l,
+        stockCategory:
+          (l.inventoryItemId ? itemById.get(l.inventoryItemId)?.category : null) ??
+          null,
         vendorName: parent.vendorName,
         invoiceNumber: parent.invoiceNumber,
         purchaseDate: parent.purchaseDate,
@@ -1133,6 +1443,22 @@ export async function getCachedCropPlantingDetail(
       b.item?.category === "chemical_crop" || b.item?.category === "fertilizer"
   );
 
+  const mappingOptions = buildDirectEntityMappingOptions({
+    entityType: "crop_planting",
+    entityId: plantingId,
+    purchases,
+    purchaseLines: allPurchaseLines,
+    sales,
+    saleLines: allSaleLines,
+    inventoryTransactions,
+    batches,
+    items,
+    catalog,
+    plantings: allPlantings,
+    parcels,
+    livestockGroups: allLivestockGroups,
+  });
+
   return {
     planting,
     crop,
@@ -1157,6 +1483,7 @@ export async function getCachedCropPlantingDetail(
     workers: workers.filter((w) => w.isActive),
     inventoryBatches,
     chemicalBatches,
+    ...mappingOptions,
   };
 }
 
@@ -1194,6 +1521,8 @@ export async function getCachedLivestockGroupDetail(
   );
 
   const [
+    catalog,
+    allPlantings,
     parcels,
     workers,
     users,
@@ -1205,13 +1534,13 @@ export async function getCachedLivestockGroupDetail(
     yields,
     purchases,
     sales,
-    purchaseLines,
-    saleLines,
     inventoryTransactions,
     laborLogs,
     machineryLogs,
     farmMachinery,
   ] = await Promise.all([
+    db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
+    db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
     db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
     db.select().from(schema.farmWorkers).where(eq(schema.farmWorkers.farmId, farmId)),
     db.select().from(schema.user),
@@ -1261,14 +1590,6 @@ export async function getCachedLivestockGroupDetail(
     db.select().from(schema.sales).where(eq(schema.sales.farmId, farmId)),
     db
       .select()
-      .from(schema.purchaseLineItems)
-      .where(eq(schema.purchaseLineItems.livestockGroupId, groupId)),
-    db
-      .select()
-      .from(schema.saleLineItems)
-      .where(eq(schema.saleLineItems.livestockGroupId, groupId)),
-    db
-      .select()
       .from(schema.inventoryTransactions)
       .where(eq(schema.inventoryTransactions.farmId, farmId))
       .orderBy(desc(schema.inventoryTransactions.transactionAt)),
@@ -1294,6 +1615,30 @@ export async function getCachedLivestockGroupDetail(
       .orderBy(desc(schema.machineryUsageLogs.loggedDate)),
     db.select().from(schema.farmMachinery).where(eq(schema.farmMachinery.farmId, farmId)),
   ]);
+
+  const purchaseIds = purchases.map((p) => p.id);
+  const saleIds = sales.map((s) => s.id);
+  const [allPurchaseLines, allSaleLines] = await Promise.all([
+    purchaseIds.length > 0
+      ? db
+          .select()
+          .from(schema.purchaseLineItems)
+          .where(inArray(schema.purchaseLineItems.purchaseId, purchaseIds))
+      : Promise.resolve([]),
+    saleIds.length > 0
+      ? db
+          .select()
+          .from(schema.saleLineItems)
+          .where(inArray(schema.saleLineItems.saleId, saleIds))
+      : Promise.resolve([]),
+  ]);
+
+  const purchaseLines = allPurchaseLines.filter(
+    (l) => l.livestockGroupId === groupId
+  );
+  const saleLines = allSaleLines.filter(
+    (l) => l.livestockGroupId === groupId
+  );
 
   const parcel = parcels.find((p) => p.id === group.currentParcelId) || null;
   const purchaseById = new Map(purchases.map((p) => [p.id, p]));
@@ -1338,6 +1683,9 @@ export async function getCachedLivestockGroupDetail(
       );
       return {
         ...l,
+        stockCategory:
+          (l.inventoryItemId ? itemById.get(l.inventoryItemId)?.category : null) ??
+          null,
         vendorName: parent.vendorName,
         invoiceNumber: parent.invoiceNumber,
         purchaseDate: parent.purchaseDate,
@@ -1459,6 +1807,22 @@ export async function getCachedLivestockGroupDetail(
     }))
     .filter((b) => b.item?.category === "veterinary_drug");
 
+  const mappingOptions = buildDirectEntityMappingOptions({
+    entityType: "livestock_group",
+    entityId: groupId,
+    purchases,
+    purchaseLines: allPurchaseLines,
+    sales,
+    saleLines: allSaleLines,
+    inventoryTransactions,
+    batches,
+    items,
+    catalog,
+    plantings: allPlantings,
+    parcels,
+    livestockGroups: allGroups,
+  });
+
   return {
     group,
     parcel,
@@ -1489,6 +1853,7 @@ export async function getCachedLivestockGroupDetail(
     parcels,
     workers: workers.filter((w) => w.isActive),
     vetBatches,
+    ...mappingOptions,
   };
 }
 
