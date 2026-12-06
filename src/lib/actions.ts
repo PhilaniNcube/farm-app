@@ -20,6 +20,12 @@ import {
   type LivestockSpecies,
   type PurchaseStockCategory,
 } from "./labels";
+import {
+  computePurchaseAllocation,
+  computePurchaseLineAmounts,
+  doesLineExceedRemainingPurchaseValue,
+} from "./purchase-allocation";
+import { formatCurrency } from "./utils";
 
 function invalidateFarmCache(farmId: string) {
   updateTag(`farm-${farmId}`);
@@ -2213,6 +2219,44 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
         .limit(1);
       if (!existingPurchase || existingPurchase.status === "cancelled") {
         throw new Error("Selected purchase was not found or is cancelled.");
+      }
+
+      const existingLines = await db
+        .select({
+          quantity: schema.purchaseLineItems.quantity,
+          unitPriceNet: schema.purchaseLineItems.unitPriceNet,
+          lineTotalNet: schema.purchaseLineItems.lineTotalNet,
+          taxRate: schema.purchaseLineItems.taxRate,
+        })
+        .from(schema.purchaseLineItems)
+        .where(eq(schema.purchaseLineItems.purchaseId, existingPurchaseId));
+
+      const allocation = computePurchaseAllocation(
+        existingPurchase.totalGrossAmount,
+        existingLines
+      );
+
+      if (allocation.isFullyAllocated) {
+        throw new Error(
+          "This purchase is already fully allocated and cannot be assigned to another direct cost."
+        );
+      }
+
+      const newLineAmounts = computePurchaseLineAmounts({
+        quantity,
+        unitPriceNet,
+        taxRate,
+      });
+
+      if (
+        doesLineExceedRemainingPurchaseValue(
+          newLineAmounts.gross,
+          allocation.remainingGross
+        )
+      ) {
+        throw new Error(
+          `This direct cost (${formatCurrency(newLineAmounts.gross, farm.currency)} incl. tax) exceeds the remaining unallocated value (${formatCurrency(allocation.remainingGross, farm.currency)}) on this purchase.`
+        );
       }
     } else {
       if (!vendorName) {

@@ -37,6 +37,10 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/utils";
+import {
+  computePurchaseLineAmounts,
+  doesLineExceedRemainingPurchaseValue,
+} from "@/lib/purchase-allocation";
 
 interface DirectEntityExpenseFormProps {
   entityType: "crop_planting" | "livestock_group";
@@ -114,13 +118,44 @@ export function DirectEntityExpenseForm({
     parseFloat(useWatch({ control: form.control, name: "taxRate" }) || "0.15") ||
     0;
 
+  const lineAmounts = React.useMemo(
+    () =>
+      computePurchaseLineAmounts({
+        quantity: qtyWatch,
+        unitPriceNet: priceWatch,
+        taxRate: taxWatch,
+      }),
+    [qtyWatch, priceWatch, taxWatch]
+  );
+
   const subtotalNet =
     entryMode === "link_existing_line"
       ? selectedLine?.amountNet ?? 0
-      : qtyWatch * priceWatch;
+      : lineAmounts.net;
   const estimatedTax =
-    entryMode === "link_existing_line" ? 0 : subtotalNet * taxWatch;
-  const estimatedGross = subtotalNet + estimatedTax;
+    entryMode === "link_existing_line" ? 0 : lineAmounts.tax;
+  const estimatedGross =
+    entryMode === "link_existing_line" ? subtotalNet : lineAmounts.gross;
+
+  const exceedsRemainingPurchase =
+    entryMode === "existing_purchase" &&
+    selectedPurchase != null &&
+    doesLineExceedRemainingPurchaseValue(
+      estimatedGross,
+      selectedPurchase.remainingGross
+    );
+
+  React.useEffect(() => {
+    if (entryMode !== "existing_purchase") return;
+    if (existingPurchases.length === 0) {
+      form.setValue("entryMode", "new_purchase", { shouldValidate: false });
+      form.setValue("existingPurchaseId", "");
+      return;
+    }
+    if (!existingPurchases.some((p) => p.id === existingPurchaseId)) {
+      form.setValue("existingPurchaseId", existingPurchases[0].id);
+    }
+  }, [entryMode, existingPurchaseId, existingPurchases, form]);
 
   function handleModeChange(
     nextMode: "new_purchase" | "existing_purchase" | "link_existing_line"
@@ -141,11 +176,14 @@ export function DirectEntityExpenseForm({
         }
       }
     } else if (nextMode === "existing_purchase") {
-      const targetPurchase =
-        form.getValues("existingPurchaseId") || existingPurchases[0]?.id || "";
-      if (targetPurchase) {
-        form.setValue("existingPurchaseId", targetPurchase);
-      }
+      const currentPurchaseId = form.getValues("existingPurchaseId");
+      const hasValidCurrent = existingPurchases.some(
+        (p) => p.id === currentPurchaseId
+      );
+      const targetPurchase = hasValidCurrent
+        ? currentPurchaseId
+        : existingPurchases[0]?.id || "";
+      form.setValue("existingPurchaseId", targetPurchase);
     }
   }
 
@@ -189,6 +227,9 @@ export function DirectEntityExpenseForm({
   }, initialFormActionState);
 
   function onSubmit(values: DirectEntityExpenseFormValues) {
+    if (exceedsRemainingPurchase) {
+      return;
+    }
     React.startTransition(() => {
       dispatchAction(values);
     });
@@ -395,6 +436,7 @@ export function DirectEntityExpenseForm({
                         <SelectItem key={pur.id} value={pur.id}>
                           {pur.vendorName} · {formatDate(pur.purchaseDate)}
                           {pur.invoiceNumber ? ` · ${pur.invoiceNumber}` : ""} (
+                          {formatCurrency(pur.remainingGross, currency)} left of{" "}
                           {formatCurrency(pur.totalGrossAmount, currency)})
                         </SelectItem>
                       ))}
@@ -419,9 +461,11 @@ export function DirectEntityExpenseForm({
                   : ""}
                 ) · {selectedPurchase.lineCount}{" "}
                 {selectedPurchase.lineCount === 1 ? "line" : "lines"} itemised (
-                {formatCurrency(selectedPurchase.itemisedNet, currency)} net of{" "}
+                {formatCurrency(selectedPurchase.itemisedGross, currency)} of{" "}
                 {formatCurrency(selectedPurchase.totalGrossAmount, currency)}{" "}
-                gross)
+                gross allocated ·{" "}
+                {formatCurrency(selectedPurchase.remainingGross, currency)}{" "}
+                remaining)
               </div>
             )}
           </div>
@@ -710,8 +754,20 @@ export function DirectEntityExpenseForm({
         )}
       </div>
 
+      {exceedsRemainingPurchase && selectedPurchase && (
+        <div className="border border-ink-strong bg-surface-strong p-2.5 text-xs text-ink-strong">
+          Total incl. tax ({formatCurrency(estimatedGross, currency)}) exceeds
+          the remaining unallocated value (
+          {formatCurrency(selectedPurchase.remainingGross, currency)}) on this
+          purchase.
+        </div>
+      )}
+
       <DialogFooter>
-        <Button type="submit" disabled={isPending}>
+        <Button
+          type="submit"
+          disabled={isPending || exceedsRemainingPurchase}
+        >
           {isPending
             ? "Saving cost..."
             : entryMode === "link_existing_line"

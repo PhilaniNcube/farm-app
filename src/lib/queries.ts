@@ -4,6 +4,7 @@ import { ensureSeeded } from "@/db/seed";
 import { eq, desc, inArray, and } from "drizzle-orm";
 import { computeFarmFinances } from "./finance-rollup";
 import { speciesLabels } from "./labels";
+import { computePurchaseAllocation } from "./purchase-allocation";
 
 // ============================================================================
 // CACHED MULTI-TENANT QUERIES (NEXT.JS CACHE COMPONENTS & PPR)
@@ -871,6 +872,8 @@ export interface ExistingPurchaseOption {
   status: string;
   totalGrossAmount: number;
   itemisedNet: number;
+  itemisedGross: number;
+  remainingGross: number;
   lineCount: number;
 }
 
@@ -995,24 +998,26 @@ function buildDirectEntityMappingOptions(params: {
   const existingPurchases: ExistingPurchaseOption[] = params.purchases
     .filter((p) => p.status !== "cancelled")
     .sort((a, b) => b.purchaseDate.localeCompare(a.purchaseDate))
-    .map((p) => {
+    .flatMap((p) => {
       const lines = linesByPurchaseId.get(p.id) ?? [];
-      const itemisedNet = roundCurrency(
-        lines.reduce(
-          (sum, l) => sum + (l.lineTotalNet ?? l.quantity * l.unitPriceNet),
-          0
-        )
-      );
-      return {
-        id: p.id,
-        vendorName: p.vendorName,
-        invoiceNumber: p.invoiceNumber,
-        purchaseDate: p.purchaseDate,
-        status: p.status,
-        totalGrossAmount: p.totalGrossAmount,
-        itemisedNet,
-        lineCount: lines.length,
-      };
+      const allocation = computePurchaseAllocation(p.totalGrossAmount, lines);
+      if (allocation.isFullyAllocated) {
+        return [];
+      }
+      return [
+        {
+          id: p.id,
+          vendorName: p.vendorName,
+          invoiceNumber: p.invoiceNumber,
+          purchaseDate: p.purchaseDate,
+          status: p.status,
+          totalGrossAmount: p.totalGrossAmount,
+          itemisedNet: allocation.itemisedNet,
+          itemisedGross: allocation.itemisedGross,
+          remainingGross: allocation.remainingGross,
+          lineCount: lines.length,
+        },
+      ];
     });
 
   const mappablePurchaseLines: MappablePurchaseLineOption[] = params.purchaseLines
