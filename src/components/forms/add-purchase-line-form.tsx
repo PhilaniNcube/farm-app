@@ -32,8 +32,17 @@ interface AddPurchaseLineFormProps {
   purchaseId: string;
   vendorName: string;
   currency?: string;
-  cropPlantings?: { id: string; label: string }[];
-  livestockGroups?: { id: string; label: string }[];
+  cropOptions?: { id: string; label: string }[];
+  cropPlantings?: {
+    id: string;
+    label: string;
+    cropCatalogId?: string;
+  }[];
+  livestockGroups?: {
+    id: string;
+    label: string;
+    species?: string;
+  }[];
   inventoryItems?: { id: string; name: string; category: string }[];
   onSuccess?: () => void;
 }
@@ -42,6 +51,7 @@ export function AddPurchaseLineForm({
   purchaseId,
   vendorName,
   currency = "ZAR",
+  cropOptions = [],
   cropPlantings = [],
   livestockGroups = [],
   inventoryItems = [],
@@ -59,8 +69,10 @@ export function AddPurchaseLineForm({
       taxRate: "0.15",
       itemCategory: "seed",
       storageLocation: "Main Store",
-      cropPlantingId: "",
-      livestockGroupId: "",
+      cropPlantingId: "none",
+      cropCatalogId: cropOptions[0]?.id || "none",
+      livestockGroupId: "none",
+      livestockSpecies: "cattle",
     },
   });
 
@@ -87,11 +99,17 @@ export function AddPurchaseLineForm({
       formData.set("taxRate", values.taxRate || "0.15");
       formData.set("itemCategory", values.itemCategory || "seed");
       formData.set("storageLocation", values.storageLocation || "Main Store");
-      if (values.cropPlantingId) {
+      if (values.cropPlantingId && values.cropPlantingId !== "none") {
         formData.set("cropPlantingId", values.cropPlantingId);
       }
-      if (values.livestockGroupId) {
+      if (values.cropCatalogId && values.cropCatalogId !== "none") {
+        formData.set("cropCatalogId", values.cropCatalogId);
+      }
+      if (values.livestockGroupId && values.livestockGroupId !== "none") {
         formData.set("livestockGroupId", values.livestockGroupId);
+      }
+      if (values.livestockSpecies && values.livestockSpecies !== "none") {
+        formData.set("livestockSpecies", values.livestockSpecies);
       }
 
       await addPurchaseLineItemAction(formData);
@@ -123,7 +141,6 @@ export function AddPurchaseLineForm({
       )}
 
       <FieldGroup>
-        {/* Destination Type */}
         <Controller
           name="lineDestination"
           control={form.control}
@@ -136,6 +153,16 @@ export function AddPurchaseLineForm({
                 value={field.value}
                 onValueChange={(val) => {
                   field.onChange(val);
+                  form.setValue("cropPlantingId", "none");
+                  form.setValue(
+                    "cropCatalogId",
+                    val === "direct_crop" ? cropOptions[0]?.id || "none" : "none"
+                  );
+                  form.setValue("livestockGroupId", "none");
+                  form.setValue(
+                    "livestockSpecies",
+                    val === "direct_livestock" ? "cattle" : "none"
+                  );
                   if (val === "inventory_stock" && !form.getValues("itemCategory")) {
                     form.setValue("itemCategory", "seed");
                   }
@@ -150,10 +177,10 @@ export function AddPurchaseLineForm({
                     Stock on hand (seed, fertilizer, chemicals, feed)
                   </SelectItem>
                   <SelectItem value="direct_crop">
-                    Crop input (used on a planting)
+                    Crop input (crop or planting)
                   </SelectItem>
                   <SelectItem value="direct_livestock">
-                    Livestock feed or medicine
+                    Livestock feed or medicine (animal type or group)
                   </SelectItem>
                   <SelectItem value="farm_overhead">
                     General farm cost
@@ -165,7 +192,6 @@ export function AddPurchaseLineForm({
           )}
         />
 
-        {/* Item Description */}
         <Controller
           name="description"
           control={form.control}
@@ -185,7 +211,6 @@ export function AddPurchaseLineForm({
           )}
         />
 
-        {/* Conditional Fields based on destination */}
         {lineDestination === "inventory_stock" && (
           <div className="grid grid-cols-2 gap-3 p-3 bg-neutral-50 border border-neutral-200/80">
             <Controller
@@ -239,29 +264,62 @@ export function AddPurchaseLineForm({
         )}
 
         {lineDestination === "direct_crop" && (
-          <div className="p-3 bg-neutral-50/50 border border-neutral-200/80">
+          <div className="grid grid-cols-1 gap-3 p-3 bg-neutral-50/50 border border-neutral-200/80 sm:grid-cols-2">
             <Controller
-              name="cropPlantingId"
+              name="cropCatalogId"
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="line-cropPlantingId">
-                    Used on a planting
-                  </FieldLabel>
-                  {cropPlantings.length === 0 ? (
-                    <p className="text-xs text-neutral-500 py-1">
-                      No active crop plantings found. Create a planting in Crop Rotation first.
-                    </p>
-                  ) : (
+                  <FieldLabel htmlFor="line-cropCatalogId">Crop</FieldLabel>
+                  <Select
+                    value={field.value || "none"}
+                    onValueChange={field.onChange}
+                    name={field.name}
+                  >
+                    <SelectTrigger id="line-cropCatalogId">
+                      <SelectValue placeholder="Choose a crop" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Choose a crop</SelectItem>
+                      {cropOptions.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                </Field>
+              )}
+            />
+
+            {cropPlantings.length > 0 && (
+              <Controller
+                name="cropPlantingId"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="line-cropPlantingId">
+                      Planting (optional)
+                    </FieldLabel>
                     <Select
-                      value={field.value}
-                      onValueChange={field.onChange}
+                      value={field.value || "none"}
+                      onValueChange={(val) => {
+                        field.onChange(val);
+                        const matched = cropPlantings.find((p) => p.id === val);
+                        if (matched?.cropCatalogId) {
+                          form.setValue("cropCatalogId", matched.cropCatalogId);
+                        }
+                      }}
                       name={field.name}
                     >
                       <SelectTrigger id="line-cropPlantingId" aria-invalid={fieldState.invalid}>
-                        <SelectValue placeholder="Choose a planting" />
+                        <SelectValue placeholder="Any planting of this crop" />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="none">
+                          Any planting of this crop
+                        </SelectItem>
                         {cropPlantings.map((p) => (
                           <SelectItem key={p.id} value={p.id}>
                             {p.label}
@@ -269,38 +327,74 @@ export function AddPurchaseLineForm({
                         ))}
                       </SelectContent>
                     </Select>
-                  )}
-                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-                </Field>
-              )}
-            />
+                    {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                  </Field>
+                )}
+              />
+            )}
           </div>
         )}
 
         {lineDestination === "direct_livestock" && (
-          <div className="p-3 bg-neutral-50/50 border border-neutral-200/80">
+          <div className="grid grid-cols-1 gap-3 p-3 bg-neutral-50/50 border border-neutral-200/80 sm:grid-cols-2">
             <Controller
-              name="livestockGroupId"
+              name="livestockSpecies"
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="line-livestockGroupId">
-                    Used on animals
+                  <FieldLabel htmlFor="line-livestockSpecies">
+                    Animal type
                   </FieldLabel>
-                  {livestockGroups.length === 0 ? (
-                    <p className="text-xs text-neutral-500 py-1">
-                      No animal groups yet. Add animals first.
-                    </p>
-                  ) : (
+                  <Select
+                    value={field.value || "none"}
+                    onValueChange={field.onChange}
+                    name={field.name}
+                  >
+                    <SelectTrigger id="line-livestockSpecies">
+                      <SelectValue placeholder="Choose animal type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Choose animal type</SelectItem>
+                      <SelectItem value="cattle">Cattle</SelectItem>
+                      <SelectItem value="sheep">Sheep</SelectItem>
+                      <SelectItem value="goat">Goats</SelectItem>
+                      <SelectItem value="pig">Pigs</SelectItem>
+                      <SelectItem value="chicken">Poultry</SelectItem>
+                      <SelectItem value="fish">Fish</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                </Field>
+              )}
+            />
+
+            {livestockGroups.length > 0 && (
+              <Controller
+                name="livestockGroupId"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="line-livestockGroupId">
+                      Animal / group (optional)
+                    </FieldLabel>
                     <Select
-                      value={field.value}
-                      onValueChange={field.onChange}
+                      value={field.value || "none"}
+                      onValueChange={(val) => {
+                        field.onChange(val);
+                        const matched = livestockGroups.find((g) => g.id === val);
+                        if (matched?.species) {
+                          form.setValue("livestockSpecies", matched.species);
+                        }
+                      }}
                       name={field.name}
                     >
                       <SelectTrigger id="line-livestockGroupId" aria-invalid={fieldState.invalid}>
-                        <SelectValue placeholder="Choose an animal group" />
+                        <SelectValue placeholder="All animals of this type" />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="none">
+                          All animals of this type
+                        </SelectItem>
                         {livestockGroups.map((g) => (
                           <SelectItem key={g.id} value={g.id}>
                             {g.label}
@@ -308,15 +402,14 @@ export function AddPurchaseLineForm({
                         ))}
                       </SelectContent>
                     </Select>
-                  )}
-                  {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-                </Field>
-              )}
-            />
+                    {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                  </Field>
+                )}
+              />
+            )}
           </div>
         )}
 
-        {/* Pricing & Quantity Grid */}
         <div className="grid grid-cols-3 gap-3">
           <Controller
             name="quantity"
@@ -375,8 +468,7 @@ export function AddPurchaseLineForm({
           />
         </div>
 
-        {/* Calculation summary banner */}
-        <div className=" bg-neutral-100 p-3 text-xs flex items-center justify-between">
+        <div className="bg-neutral-100 p-3 text-xs flex items-center justify-between">
           <span className="text-neutral-600">Line total:</span>
           <div className="font-mono text-neutral-900 font-semibold">
             {formatCurrency(subtotalNet, currency)}{" "}
@@ -395,4 +487,3 @@ export function AddPurchaseLineForm({
     </form>
   );
 }
-

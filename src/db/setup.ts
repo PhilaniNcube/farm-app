@@ -2,11 +2,212 @@ import fs from "node:fs";
 import path from "node:path";
 import { libsqlClient } from "./index";
 
+const ENTERPRISE_TABLES = [
+  "purchase_line_items",
+  "sale_line_items",
+  "machinery_usage_logs",
+  "labor_allocation_logs",
+];
+
+const LEGACY_BU_INDEXES = [
+  "idx_crop_catalog_bu",
+  "idx_plantings_bu",
+  "idx_livestock_bu",
+  "idx_yields_bu",
+  "idx_purchase_lines_bu",
+  "idx_machinery_usage_bu",
+  "idx_labor_bu",
+  "idx_sale_lines_bu",
+  "idx_business_units_farm",
+];
+
+const LEGACY_BU_TABLES = [
+  "crop_catalog",
+  "crop_plantings",
+  "livestock_groups",
+  "production_yields",
+  "machinery_usage_logs",
+  "labor_allocation_logs",
+];
+
+async function ensureEnterpriseColumnsBeforeSql() {
+  for (const table of ENTERPRISE_TABLES) {
+    const info = await libsqlClient.execute(`PRAGMA table_info(${table});`);
+    if (info.rows.length === 0) continue;
+
+    const hasCatalog = info.rows.some((r) => r.name === "crop_catalog_id");
+    if (!hasCatalog) {
+      await libsqlClient.execute(
+        `ALTER TABLE ${table} ADD COLUMN crop_catalog_id TEXT REFERENCES crop_catalog(id) ON DELETE SET NULL;`
+      );
+    }
+
+    const hasSpecies = info.rows.some((r) => r.name === "livestock_species");
+    if (!hasSpecies) {
+      await libsqlClient.execute(
+        `ALTER TABLE ${table} ADD COLUMN livestock_species TEXT CHECK (livestock_species IS NULL OR livestock_species IN ('cattle', 'sheep', 'goat', 'pig', 'chicken', 'fish'));`
+      );
+    }
+  }
+}
+
+async function upgradeExistingTablesAndCleanupBusinessUnits() {
+  // 1. Rebuild purchase_line_items if it still references business_unit_id or old CHECK
+  const pliMeta = await libsqlClient.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'purchase_line_items';"
+  );
+  const pliSql = String(pliMeta.rows[0]?.sql || "");
+  if (
+    pliSql &&
+    (pliSql.includes("business_unit_id") || !pliSql.includes("crop_catalog_id"))
+  ) {
+    await libsqlClient.executeMultiple(`
+      PRAGMA foreign_keys = OFF;
+      CREATE TABLE purchase_line_items_new (
+          id TEXT PRIMARY KEY,
+          purchase_id TEXT NOT NULL REFERENCES purchases(id) ON DELETE CASCADE,
+          line_destination TEXT NOT NULL CHECK (line_destination IN (
+              'inventory_stock', 'direct_crop', 'direct_livestock', 'farm_overhead'
+          )),
+          description TEXT NOT NULL,
+          quantity REAL NOT NULL CHECK (quantity > 0),
+          unit_of_measure TEXT NOT NULL,
+          unit_price_net REAL NOT NULL,
+          tax_rate REAL DEFAULT 0.15,
+          line_total_net REAL GENERATED ALWAYS AS (ROUND(quantity * unit_price_net, 2)) STORED,
+          inventory_item_id TEXT REFERENCES inventory_items(id) ON DELETE SET NULL,
+          created_inventory_batch_id TEXT REFERENCES inventory_batches(id) ON DELETE SET NULL,
+          crop_planting_id TEXT REFERENCES crop_plantings(id) ON DELETE SET NULL,
+          crop_catalog_id TEXT REFERENCES crop_catalog(id) ON DELETE SET NULL,
+          livestock_group_id TEXT REFERENCES livestock_groups(id) ON DELETE SET NULL,
+          livestock_species TEXT CHECK (livestock_species IS NULL OR livestock_species IN ('cattle', 'sheep', 'goat', 'pig', 'chicken', 'fish')),
+          land_parcel_id TEXT REFERENCES land_parcels(id) ON DELETE SET NULL,
+          account_id TEXT NOT NULL REFERENCES chart_of_accounts(id) ON DELETE RESTRICT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          CHECK (
+              (line_destination = 'inventory_stock' AND inventory_item_id IS NOT NULL) OR
+              (line_destination = 'direct_crop' AND (crop_planting_id IS NOT NULL OR crop_catalog_id IS NOT NULL)) OR
+              (line_destination = 'direct_livestock' AND (livestock_group_id IS NOT NULL OR livestock_species IS NOT NULL)) OR
+              (line_destination = 'farm_overhead')
+          )
+      );
+      INSERT INTO purchase_line_items_new (
+          id, purchase_id, line_destination, description, quantity, unit_of_measure,
+          unit_price_net, tax_rate, inventory_item_id, created_inventory_batch_id,
+          crop_planting_id, crop_catalog_id, livestock_group_id, livestock_species,
+          land_parcel_id, account_id, created_at
+      )
+      SELECT
+          id, purchase_id,
+          CASE WHEN line_destination = 'direct_business_unit' THEN 'farm_overhead' ELSE line_destination END,
+          description, quantity, unit_of_measure,
+          unit_price_net, tax_rate, inventory_item_id, created_inventory_batch_id,
+          crop_planting_id, crop_catalog_id, livestock_group_id, livestock_species,
+          land_parcel_id, account_id, created_at
+      FROM purchase_line_items;
+      DROP TABLE purchase_line_items;
+      ALTER TABLE purchase_line_items_new RENAME TO purchase_line_items;
+      CREATE INDEX IF NOT EXISTS idx_purchase_lines_parent ON purchase_line_items(purchase_id);
+      CREATE INDEX IF NOT EXISTS idx_purchase_lines_crop ON purchase_line_items(crop_planting_id);
+      CREATE INDEX IF NOT EXISTS idx_purchase_lines_catalog ON purchase_line_items(crop_catalog_id);
+      CREATE INDEX IF NOT EXISTS idx_purchase_lines_livestock ON purchase_line_items(livestock_group_id);
+      CREATE INDEX IF NOT EXISTS idx_purchase_lines_species ON purchase_line_items(livestock_species);
+      PRAGMA foreign_keys = ON;
+    `);
+  }
+
+  // 2. Rebuild sale_line_items if it still has business_unit_id
+  const sliMeta = await libsqlClient.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'sale_line_items';"
+  );
+  const sliSql = String(sliMeta.rows[0]?.sql || "");
+  if (
+    sliSql &&
+    (sliSql.includes("business_unit_id") || !sliSql.includes("crop_catalog_id"))
+  ) {
+    await libsqlClient.executeMultiple(`
+      PRAGMA foreign_keys = OFF;
+      CREATE TABLE sale_line_items_new (
+          id TEXT PRIMARY KEY,
+          sale_id TEXT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+          source_type TEXT NOT NULL CHECK (source_type IN (
+              'crop_sale', 'livestock_sale', 'animal_product', 'other_income'
+          )),
+          description TEXT NOT NULL,
+          quantity REAL NOT NULL CHECK (quantity > 0),
+          unit_of_measure TEXT NOT NULL,
+          unit_price_net REAL NOT NULL,
+          tax_rate REAL DEFAULT 0.15,
+          line_total_net REAL GENERATED ALWAYS AS (ROUND(quantity * unit_price_net, 2)) STORED,
+          crop_planting_id TEXT REFERENCES crop_plantings(id) ON DELETE SET NULL,
+          crop_catalog_id TEXT REFERENCES crop_catalog(id) ON DELETE SET NULL,
+          livestock_group_id TEXT REFERENCES livestock_groups(id) ON DELETE SET NULL,
+          livestock_species TEXT CHECK (livestock_species IS NULL OR livestock_species IN ('cattle', 'sheep', 'goat', 'pig', 'chicken', 'fish')),
+          production_yield_id TEXT REFERENCES production_yields(id) ON DELETE SET NULL,
+          account_id TEXT NOT NULL REFERENCES chart_of_accounts(id) ON DELETE RESTRICT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      INSERT INTO sale_line_items_new (
+          id, sale_id, source_type, description, quantity, unit_of_measure,
+          unit_price_net, tax_rate, crop_planting_id, livestock_group_id,
+          production_yield_id, account_id, created_at
+      )
+      SELECT
+          id, sale_id, source_type, description, quantity, unit_of_measure,
+          unit_price_net, tax_rate, crop_planting_id, livestock_group_id,
+          production_yield_id, account_id, created_at
+      FROM sale_line_items;
+      DROP TABLE sale_line_items;
+      ALTER TABLE sale_line_items_new RENAME TO sale_line_items;
+      CREATE INDEX IF NOT EXISTS idx_sale_lines_parent ON sale_line_items(sale_id);
+      CREATE INDEX IF NOT EXISTS idx_sale_lines_crop ON sale_line_items(crop_planting_id);
+      CREATE INDEX IF NOT EXISTS idx_sale_lines_catalog ON sale_line_items(crop_catalog_id);
+      CREATE INDEX IF NOT EXISTS idx_sale_lines_livestock ON sale_line_items(livestock_group_id);
+      CREATE INDEX IF NOT EXISTS idx_sale_lines_species ON sale_line_items(livestock_species);
+      PRAGMA foreign_keys = ON;
+    `);
+  }
+
+  // 3. Drop legacy business_units indexes and columns where present
+  for (const idx of LEGACY_BU_INDEXES) {
+    try {
+      await libsqlClient.execute(`DROP INDEX IF EXISTS ${idx};`);
+    } catch {}
+  }
+
+  for (const table of LEGACY_BU_TABLES) {
+    try {
+      const info = await libsqlClient.execute(`PRAGMA table_info(${table});`);
+      if (info.rows.some((r) => r.name === "business_unit_id")) {
+        await libsqlClient.execute(
+          `ALTER TABLE ${table} DROP COLUMN business_unit_id;`
+        );
+      }
+    } catch {}
+  }
+
+  try {
+    const buExists = await libsqlClient.execute(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'business_units';"
+    );
+    if (buExists.rows.length > 0) {
+      const cnt = await libsqlClient.execute(
+        "SELECT COUNT(*) as n FROM business_units;"
+      );
+      if (Number(cnt.rows[0]?.n || 0) === 0) {
+        await libsqlClient.execute("DROP TABLE IF EXISTS business_units;");
+      }
+    }
+  } catch {}
+}
+
 export async function ensureSchemaInitialized() {
   const sqlPath = path.join(process.cwd(), "src", "db", "raw-schema.sql");
   const rawSql = fs.readFileSync(sqlPath, "utf-8");
 
+  await ensureEnterpriseColumnsBeforeSql();
   await libsqlClient.executeMultiple(rawSql);
+  await upgradeExistingTablesAndCleanupBusinessUnits();
 }
 
 const isDirectRun =
@@ -30,4 +231,3 @@ if (isDirectRun) {
       process.exit(1);
     });
 }
-

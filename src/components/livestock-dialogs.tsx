@@ -53,9 +53,11 @@ export function CreateLivestockDialog({
 export function LivestockMovementDialog({
   groups,
   parcels,
+  defaultLivestockGroupId,
 }: {
   groups: { id: string; identifier: string; currentHeadCount: number }[];
   parcels: { id: string; name: string; code: string | null }[];
+  defaultLivestockGroupId?: string;
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -78,6 +80,7 @@ export function LivestockMovementDialog({
         <LivestockMovementForm
           groups={groups}
           parcels={parcels}
+          defaultLivestockGroupId={defaultLivestockGroupId}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>
@@ -89,6 +92,7 @@ export function LivestockHealthDialog({
   groups,
   workers,
   vetBatches,
+  defaultLivestockGroupId,
 }: {
   groups: { id: string; identifier: string }[];
   workers: {
@@ -102,6 +106,7 @@ export function LivestockHealthDialog({
     batchNumber: string | null;
     item?: { name: string } | undefined;
   }[];
+  defaultLivestockGroupId?: string;
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -125,6 +130,7 @@ export function LivestockHealthDialog({
           groups={groups}
           workers={workers}
           vetBatches={vetBatches}
+          defaultLivestockGroupId={defaultLivestockGroupId}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>
@@ -134,8 +140,10 @@ export function LivestockHealthDialog({
 
 export function LivestockWeightDialog({
   groups,
+  defaultLivestockGroupId,
 }: {
   groups: { id: string; identifier: string; trackingMode: string }[];
+  defaultLivestockGroupId?: string;
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -157,6 +165,7 @@ export function LivestockWeightDialog({
         </DialogHeader>
         <LivestockWeightForm
           groups={groups}
+          defaultLivestockGroupId={defaultLivestockGroupId}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>

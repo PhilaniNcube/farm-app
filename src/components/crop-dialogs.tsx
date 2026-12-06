@@ -111,6 +111,7 @@ export function LogCropActivityDialog({
   workers,
   inventoryBatches,
   chemicalBatches = [],
+  defaultPlantingId,
 }: {
   plantings: any[];
   workers: {
@@ -121,6 +122,7 @@ export function LogCropActivityDialog({
   }[];
   inventoryBatches?: any[];
   chemicalBatches?: any[];
+  defaultPlantingId?: string;
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -146,6 +148,7 @@ export function LogCropActivityDialog({
           workers={workers}
           inventoryBatches={inventoryBatches}
           chemicalBatches={chemicalBatches}
+          defaultPlantingId={defaultPlantingId}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>

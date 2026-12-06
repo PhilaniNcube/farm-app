@@ -30,16 +30,18 @@ import {
 export function LivestockMovementForm({
   groups,
   parcels,
+  defaultLivestockGroupId,
   onSuccess,
 }: {
   groups: { id: string; identifier: string; currentHeadCount: number }[];
   parcels: { id: string; name: string; code: string | null }[];
+  defaultLivestockGroupId?: string;
   onSuccess?: () => void;
 }) {
   const form = useForm<LivestockMovementFormValues>({
     resolver: valibotResolver(LivestockMovementSchema),
     defaultValues: {
-      livestockGroupId: groups[0]?.id || "",
+      livestockGroupId: defaultLivestockGroupId || groups[0]?.id || "",
       toParcelId: parcels[0]?.id || "",
       movementReason: "Rotational grazing transfer",
     },

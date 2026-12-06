@@ -20,8 +20,17 @@ interface AddPurchaseLineDialogProps {
     invoiceNumber: string | null;
   };
   currency?: string;
-  cropPlantings?: { id: string; label: string }[];
-  livestockGroups?: { id: string; label: string }[];
+  cropOptions?: { id: string; label: string }[];
+  cropPlantings?: {
+    id: string;
+    label: string;
+    cropCatalogId?: string;
+  }[];
+  livestockGroups?: {
+    id: string;
+    label: string;
+    species?: string;
+  }[];
   inventoryItems?: { id: string; name: string; category: string }[];
   buttonVariant?: "default" | "outline" | "secondary" | "ghost";
   buttonSize?: "default" | "sm" | "lg" | "icon";
@@ -31,6 +40,7 @@ interface AddPurchaseLineDialogProps {
 export function AddPurchaseLineDialog({
   purchase,
   currency = "ZAR",
+  cropOptions = [],
   cropPlantings = [],
   livestockGroups = [],
   inventoryItems = [],
@@ -61,6 +71,7 @@ export function AddPurchaseLineDialog({
           purchaseId={purchase.id}
           vendorName={purchase.vendorName}
           currency={currency}
+          cropOptions={cropOptions}
           cropPlantings={cropPlantings}
           livestockGroups={livestockGroups}
           inventoryItems={inventoryItems}

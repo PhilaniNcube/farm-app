@@ -874,6 +874,30 @@ export async function runSeed() {
       isActive: true,
     },
     {
+      id: "coa_rev_crop",
+      farmId: "farm_highveld",
+      accountCode: "4100",
+      name: "Crop Sales Revenue",
+      classification: "revenue",
+      isActive: true,
+    },
+    {
+      id: "coa_rev_livestock",
+      farmId: "farm_highveld",
+      accountCode: "4200",
+      name: "Livestock & Animal Product Revenue",
+      classification: "revenue",
+      isActive: true,
+    },
+    {
+      id: "coa_rev_other",
+      farmId: "farm_highveld",
+      accountCode: "4900",
+      name: "Other Farm Income",
+      classification: "revenue",
+      isActive: true,
+    },
+    {
       id: "coa_crop_direct",
       farmId: "farm_highveld",
       accountCode: "5100",
@@ -913,25 +937,140 @@ export async function runSeed() {
       receiptImageUrl: null,
       recordedBy: "usr_owner_pieter",
     },
+    {
+      id: "pur_feed_oct",
+      farmId: "farm_highveld",
+      vendorName: "Meadow Feeds Delmas",
+      invoiceNumber: "INV-MF-2026-44108",
+      purchaseDate: "2026-10-14",
+      status: "paid",
+      totalTaxAmount: 112200.0,
+      totalGrossAmount: 860200.0,
+      paymentMethod: "EFT",
+      receiptImageUrl: null,
+      recordedBy: "usr_mgr_sipho",
+    },
+    {
+      id: "pur_ops_oct",
+      farmId: "farm_highveld",
+      vendorName: "Bethal Agri Insurance & Power",
+      invoiceNumber: "INV-BAI-2026-1190",
+      purchaseDate: "2026-10-18",
+      status: "paid",
+      totalTaxAmount: 29100.0,
+      totalGrossAmount: 223100.0,
+      paymentMethod: "Debit Order",
+      receiptImageUrl: null,
+      recordedBy: "usr_owner_pieter",
+    },
   ]);
 
   await libsqlClient.execute({
     sql: `INSERT INTO purchase_line_items (
       id, purchase_id, line_destination, description, quantity, unit_of_measure,
-      unit_price_net, tax_rate, inventory_item_id, created_inventory_batch_id, account_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      unit_price_net, tax_rate, inventory_item_id, created_inventory_batch_id,
+      crop_planting_id, crop_catalog_id, livestock_group_id, livestock_species, account_id
+    ) VALUES
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
-      "pli_1",
-      "pur_twk_oct",
-      "inventory_stock",
+      "pli_1", "pur_twk_oct", "inventory_stock",
       "DEKALB DKC 78-45BR Seed + Omnia MAP Starter Bulk Order",
-      84,
-      "bag_50kg",
-      4250.0,
-      0.15,
-      "inv_seed_maize",
-      "bat_maize_2026",
-      "coa_inv_asset",
+      84, "bag_50kg", 4250.0, 0.15,
+      "inv_seed_maize", "bat_maize_2026", null, null, null, null, "coa_inv_asset",
+
+      "pli_2", "pur_feed_oct", "direct_livestock",
+      "Feedlot Grower Ration (Bonsmara Weaners)",
+      45, "ton", 6800.0, 0.15,
+      null, null, null, null, "lvs_bonsmara_herd", "cattle", "coa_livestock_direct",
+
+      "pli_3", "pur_feed_oct", "direct_livestock",
+      "Dorper Ewe Lambing Lick & Phosphate Supplement",
+      12, "ton", 7250.0, 0.15,
+      null, null, null, null, "lvs_dorper_flock", "sheep", "coa_livestock_direct",
+
+      "pli_4", "pur_feed_oct", "direct_livestock",
+      "Broiler Starter & Finisher Crumble (Ross 308 Shed 2)",
+      42, "ton", 8450.0, 0.15,
+      null, null, null, null, "lvs_broiler_cycle", "chicken", "coa_livestock_direct",
+
+      "pli_5", "pur_ops_oct", "direct_crop",
+      "Multi-peril Hail & Drone Scouting Cover — Block A1 Maize",
+      185.5, "ha", 560.0, 0.15,
+      null, null, "plt_maize_26_a1", "crp_yellow_maize", null, null, "coa_crop_direct",
+
+      "pli_6", "pur_ops_oct", "farm_overhead",
+      "Eskom Power & Central Workshop Maintenance",
+      1, "month", 90120.0, 0.15,
+      null, null, null, null, null, null, "coa_overhead",
+    ],
+  });
+
+  // 10B. Sales & Income Ledger
+  await db.insert(schema.sales).values([
+    {
+      id: "sal_wheat_silo",
+      farmId: "farm_highveld",
+      buyerName: "AFGRI Grain Silo — Bethal",
+      invoiceNumber: "SL-AFG-2026-3081",
+      saleDate: "2026-10-08",
+      status: "paid",
+      totalTaxAmount: 1306986.0,
+      totalGrossAmount: 10020226.0,
+      paymentMethod: "EFT Silo Settlement",
+      notes: "2026 Winter Wheat harvest delivery (1,428.4t Grade B1)",
+      recordedBy: "usr_owner_pieter",
+    },
+    {
+      id: "sal_livestock_oct",
+      farmId: "farm_highveld",
+      buyerName: "Vleissentraal & Highveld Abattoir",
+      invoiceNumber: "SL-VLS-2026-7724",
+      saleDate: "2026-10-26",
+      status: "paid",
+      totalTaxAmount: 304200.0,
+      totalGrossAmount: 2332200.0,
+      paymentMethod: "EFT Auction & Abattoir",
+      notes: "Combined livestock settlements across cattle, sheep, and broilers",
+      recordedBy: "usr_mgr_sipho",
+    },
+  ]);
+
+  await libsqlClient.execute({
+    sql: `INSERT INTO sale_line_items (
+      id, sale_id, source_type, description,
+      quantity, unit_of_measure, unit_price_net, tax_rate,
+      crop_planting_id, crop_catalog_id, livestock_group_id, livestock_species,
+      production_yield_id, account_id
+    ) VALUES
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?),
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      "sli_1", "sal_wheat_silo", "crop_sale",
+      "B1 Milling Winter Wheat Delivery (SAFEX basis)",
+      1428.4, "ton", 6100.0, 0.15,
+      "plt_wheat_26_a1_hist", "crp_winter_wheat", null, null, "yld_wheat_2026", "coa_rev_crop",
+
+      "sli_2", "sal_livestock_oct", "livestock_sale",
+      "Bonsmara Finished Steers (42 head @ 450kg)",
+      42, "head", 18500.0, 0.15,
+      null, null, "lvs_bonsmara_herd", "cattle", null, "coa_rev_livestock",
+
+      "sli_3", "sal_livestock_oct", "livestock_sale",
+      "Dorper Slaughter Lambs (115 head)",
+      115, "head", 2600.0, 0.15,
+      null, null, "lvs_dorper_flock", "sheep", null, "coa_rev_livestock",
+
+      "sli_4", "sal_livestock_oct", "livestock_sale",
+      "Ross 308 Dressed Broilers — Shed 2 Cycle 6",
+      24000, "bird", 39.6667, 0.15,
+      null, null, "lvs_broiler_cycle", "chicken", null, "coa_rev_livestock",
     ],
   });
 

@@ -1,4 +1,5 @@
 import * as React from "react";
+import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { getActiveTenantContext } from "@/lib/tenant-context";
 import { getCachedStorageAndPurchases } from "@/lib/queries";
@@ -60,6 +61,7 @@ async function CachedStorageContent({
         </div>
         <UploadReceiptDialog
           currency={farm.currency}
+          cropOptions={data.cropOptions}
           cropPlantings={data.cropPlantings}
           livestockGroups={data.livestockGroups}
         />
@@ -133,6 +135,7 @@ async function CachedStorageContent({
                     <AddPurchaseLineDialog
                       purchase={pur}
                       currency={farm.currency}
+                      cropOptions={data.cropOptions}
                       cropPlantings={data.cropPlantings}
                       livestockGroups={data.livestockGroups}
                       inventoryItems={data.items}
@@ -149,6 +152,9 @@ async function CachedStorageContent({
                           <tr className="border-b border-line-strong text-xs font-medium text-muted">
                             <th scope="col" className="py-2 pe-4 text-start">
                               Goes to
+                            </th>
+                            <th scope="col" className="py-2 pe-4 text-start">
+                              Allocated to
                             </th>
                             <th scope="col" className="py-2 pe-4 text-start">
                               Item
@@ -172,6 +178,32 @@ async function CachedStorageContent({
                             >
                               <td className="py-3 pe-4 text-muted">
                                 {destinationLabel(line.lineDestination)}
+                              </td>
+                              <td className="py-3 pe-4 text-xs">
+                                <span className="font-medium text-ink-strong">
+                                  {line.unitLabel}
+                                </span>
+                                {line.linkedTargetLabel && (
+                                  line.cropPlantingId ? (
+                                    <Link
+                                      href={`/dashboard/${farm.id}/crops/${line.cropPlantingId}`}
+                                      className="block text-muted underline-offset-4 hover:text-ink-strong hover:underline"
+                                    >
+                                      {line.linkedTargetLabel}
+                                    </Link>
+                                  ) : line.livestockGroupId ? (
+                                    <Link
+                                      href={`/dashboard/${farm.id}/livestock/${line.livestockGroupId}`}
+                                      className="block text-muted underline-offset-4 hover:text-ink-strong hover:underline"
+                                    >
+                                      {line.linkedTargetLabel}
+                                    </Link>
+                                  ) : (
+                                    <span className="block text-muted">
+                                      {line.linkedTargetLabel}
+                                    </span>
+                                  )
+                                )}
                               </td>
                               <td className="py-3 pe-4 font-medium text-ink-strong">
                                 {line.description}
@@ -215,6 +247,7 @@ async function CachedStorageContent({
                       <AddPurchaseLineDialog
                         purchase={pur}
                         currency={farm.currency}
+                        cropOptions={data.cropOptions}
                         cropPlantings={data.cropPlantings}
                         livestockGroups={data.livestockGroups}
                         inventoryItems={data.items}

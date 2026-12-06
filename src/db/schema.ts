@@ -674,10 +674,17 @@ export const purchaseLineItems = sqliteTable(
       () => cropPlantings.id,
       { onDelete: "set null" }
     ),
+    cropCatalogId: text("crop_catalog_id").references(
+      () => cropCatalog.id,
+      { onDelete: "set null" }
+    ),
     livestockGroupId: text("livestock_group_id").references(
       () => livestockGroups.id,
       { onDelete: "set null" }
     ),
+    livestockSpecies: text("livestock_species", {
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+    }),
     landParcelId: text("land_parcel_id").references(() => landParcels.id, {
       onDelete: "set null",
     }),
@@ -689,7 +696,92 @@ export const purchaseLineItems = sqliteTable(
   (table) => [
     index("idx_purchase_lines_parent").on(table.purchaseId),
     index("idx_purchase_lines_crop").on(table.cropPlantingId),
+    index("idx_purchase_lines_catalog").on(table.cropCatalogId),
     index("idx_purchase_lines_livestock").on(table.livestockGroupId),
+    index("idx_purchase_lines_species").on(table.livestockSpecies),
+  ]
+);
+
+// ============================================================================
+// 7B. SALES, INCOME & REVENUE ATTRIBUTION
+// ============================================================================
+
+export const sales = sqliteTable(
+  "sales",
+  {
+    id: text("id").primaryKey(),
+    farmId: text("farm_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    buyerName: text("buyer_name").notNull(),
+    invoiceNumber: text("invoice_number"),
+    saleDate: text("sale_date").notNull(),
+    status: text("status", {
+      enum: ["draft", "invoiced", "paid", "cancelled"],
+    })
+      .notNull()
+      .default("paid"),
+    totalTaxAmount: real("total_tax_amount").default(0.0),
+    totalGrossAmount: real("total_gross_amount").notNull(),
+    paymentMethod: text("payment_method"),
+    notes: text("notes"),
+    recordedBy: text("recorded_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: text("created_at").notNull().default(nowIso),
+  },
+  (table) => [index("idx_sales_farm").on(table.farmId, table.saleDate)]
+);
+
+export const saleLineItems = sqliteTable(
+  "sale_line_items",
+  {
+    id: text("id").primaryKey(),
+    saleId: text("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "cascade" }),
+    sourceType: text("source_type", {
+      enum: ["crop_sale", "livestock_sale", "animal_product", "other_income"],
+    }).notNull(),
+    description: text("description").notNull(),
+    quantity: real("quantity").notNull(),
+    unitOfMeasure: text("unit_of_measure").notNull(),
+    unitPriceNet: real("unit_price_net").notNull(),
+    taxRate: real("tax_rate").default(0.15),
+    lineTotalNet: real("line_total_net").generatedAlwaysAs(
+      sql`ROUND(quantity * unit_price_net, 2)`,
+      { mode: "stored" }
+    ),
+    cropPlantingId: text("crop_planting_id").references(
+      () => cropPlantings.id,
+      { onDelete: "set null" }
+    ),
+    cropCatalogId: text("crop_catalog_id").references(
+      () => cropCatalog.id,
+      { onDelete: "set null" }
+    ),
+    livestockGroupId: text("livestock_group_id").references(
+      () => livestockGroups.id,
+      { onDelete: "set null" }
+    ),
+    livestockSpecies: text("livestock_species", {
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+    }),
+    productionYieldId: text("production_yield_id").references(
+      () => productionYields.id,
+      { onDelete: "set null" }
+    ),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => chartOfAccounts.id, { onDelete: "restrict" }),
+    createdAt: text("created_at").notNull().default(nowIso),
+  },
+  (table) => [
+    index("idx_sale_lines_parent").on(table.saleId),
+    index("idx_sale_lines_crop").on(table.cropPlantingId),
+    index("idx_sale_lines_catalog").on(table.cropCatalogId),
+    index("idx_sale_lines_livestock").on(table.livestockGroupId),
+    index("idx_sale_lines_species").on(table.livestockSpecies),
   ]
 );
 
@@ -719,30 +811,43 @@ export const farmMachinery = sqliteTable("farm_machinery", {
   createdAt: text("created_at").notNull().default(nowIso),
 });
 
-export const machineryUsageLogs = sqliteTable("machinery_usage_logs", {
-  id: text("id").primaryKey(),
-  farmId: text("farm_id")
-    .notNull()
-    .references(() => organization.id, { onDelete: "cascade" }),
-  machineryId: text("machinery_id")
-    .notNull()
-    .references(() => farmMachinery.id, { onDelete: "restrict" }),
-  operatorWorkerId: text("operator_worker_id").references(() => farmWorkers.id),
-  cropPlantingId: text("crop_planting_id").references(() => cropPlantings.id, {
-    onDelete: "set null",
-  }),
-  livestockGroupId: text("livestock_group_id").references(
-    () => livestockGroups.id,
-    { onDelete: "set null" }
-  ),
-  landParcelId: text("land_parcel_id").references(() => landParcels.id, {
-    onDelete: "set null",
-  }),
-  hoursRun: real("hours_run").notNull(),
-  loggedDate: text("logged_date").notNull(),
-  fuelAllocatedLiters: real("fuel_allocated_liters"),
-  createdAt: text("created_at").notNull().default(nowIso),
-});
+export const machineryUsageLogs = sqliteTable(
+  "machinery_usage_logs",
+  {
+    id: text("id").primaryKey(),
+    farmId: text("farm_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    machineryId: text("machinery_id")
+      .notNull()
+      .references(() => farmMachinery.id, { onDelete: "restrict" }),
+    operatorWorkerId: text("operator_worker_id").references(
+      () => farmWorkers.id
+    ),
+    cropPlantingId: text("crop_planting_id").references(
+      () => cropPlantings.id,
+      { onDelete: "set null" }
+    ),
+    cropCatalogId: text("crop_catalog_id").references(
+      () => cropCatalog.id,
+      { onDelete: "set null" }
+    ),
+    livestockGroupId: text("livestock_group_id").references(
+      () => livestockGroups.id,
+      { onDelete: "set null" }
+    ),
+    livestockSpecies: text("livestock_species", {
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+    }),
+    landParcelId: text("land_parcel_id").references(() => landParcels.id, {
+      onDelete: "set null",
+    }),
+    hoursRun: real("hours_run").notNull(),
+    loggedDate: text("logged_date").notNull(),
+    fuelAllocatedLiters: real("fuel_allocated_liters"),
+    createdAt: text("created_at").notNull().default(nowIso),
+  }
+);
 
 export const farmLaborCrews = sqliteTable("farm_labor_crews", {
   id: text("id").primaryKey(),
@@ -769,10 +874,17 @@ export const laborAllocationLogs = sqliteTable(
       () => cropPlantings.id,
       { onDelete: "set null" }
     ),
+    cropCatalogId: text("crop_catalog_id").references(
+      () => cropCatalog.id,
+      { onDelete: "set null" }
+    ),
     livestockGroupId: text("livestock_group_id").references(
       () => livestockGroups.id,
       { onDelete: "set null" }
     ),
+    livestockSpecies: text("livestock_species", {
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "fish"],
+    }),
     landParcelId: text("land_parcel_id").references(() => landParcels.id, {
       onDelete: "set null",
     }),

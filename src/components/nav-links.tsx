@@ -10,6 +10,7 @@ import {
   Beef,
   Users,
   ReceiptText,
+  BarChart3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,7 @@ const icons = {
   livestock: Beef,
   people: Users,
   purchases: ReceiptText,
+  finances: BarChart3,
 } as const;
 
 export type NavIcon = keyof typeof icons;

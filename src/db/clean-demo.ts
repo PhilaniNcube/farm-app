@@ -21,7 +21,10 @@ export async function cleanDemoData() {
     "DELETE FROM livestock_movements WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
     "DELETE FROM livestock_groups WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
 
-    // 3. Purchases, inventory & accounting demo data
+    // 3. Purchases, sales, yields, inventory & accounting demo data
+    "DELETE FROM sale_line_items WHERE sale_id IN (SELECT id FROM sales WHERE farm_id IN ('farm_highveld', 'farm_karoo'));",
+    "DELETE FROM sales WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
+    "DELETE FROM production_yields WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
     "DELETE FROM purchase_line_items WHERE purchase_id IN (SELECT id FROM purchases WHERE farm_id IN ('farm_highveld', 'farm_karoo'));",
     "DELETE FROM purchases WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
     "DELETE FROM inventory_transactions WHERE farm_id IN ('farm_highveld', 'farm_karoo');",

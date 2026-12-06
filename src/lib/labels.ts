@@ -18,6 +18,8 @@ export const permissionLabels: Record<string, string> = {
   "workers:write": "Change people",
   "storage:read": "View purchases",
   "storage:write": "Change purchases",
+  "finances:read": "View finances",
+  "finances:write": "Change finances",
 };
 
 export const workerTypeLabels: Record<string, string> = {
@@ -84,6 +86,29 @@ export const lineDestinationLabels: Record<string, string> = {
   direct_crop: "Crop input",
   direct_livestock: "Livestock feed",
   farm_overhead: "General farm cost",
+};
+
+export const speciesLabels: Record<string, string> = {
+  cattle: "Cattle",
+  sheep: "Sheep",
+  goat: "Goats",
+  pig: "Pigs",
+  chicken: "Poultry",
+  fish: "Fish",
+};
+
+export const saleStatusLabels: Record<string, string> = {
+  draft: "Draft",
+  invoiced: "Invoiced",
+  paid: "Paid",
+  cancelled: "Cancelled",
+};
+
+export const saleSourceTypeLabels: Record<string, string> = {
+  crop_sale: "Crop sale",
+  livestock_sale: "Livestock sale",
+  animal_product: "Animal product",
+  other_income: "Other income",
 };
 
 export const itemCategoryLabels: Record<string, string> = {

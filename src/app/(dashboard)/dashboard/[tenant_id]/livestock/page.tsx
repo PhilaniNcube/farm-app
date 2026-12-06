@@ -1,5 +1,6 @@
 import * as React from "react";
-import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { getActiveTenantContext } from "@/lib/tenant-context";
 import { getCachedLivestockSystem } from "@/lib/queries";
 import {
@@ -8,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -16,7 +18,7 @@ import {
   LivestockHealthDialog,
   LivestockWeightDialog,
 } from "@/components/livestock-dialogs";
-import { formatDate, formatNumber, plural } from "@/lib/utils";
+import { formatCurrency, formatDate, formatNumber, plural } from "@/lib/utils";
 import { plainLabel, sexLabels, treatmentTypeLabels } from "@/lib/labels";
 
 function treatmentLabel(type: string) {
@@ -124,17 +126,22 @@ async function CachedLivestockContent({
                               {g.rfidTag ? ` · Tag ${g.rfidTag}` : ""}
                             </p>
                             <CardTitle className="text-lg">
-                              {g.identifier}
-                              {g.breed && (
-                                <span className="font-normal text-muted">
-                                  {" "}
-                                  {g.breed}
-                                </span>
-                              )}
+                              <Link
+                                href={`/dashboard/${farm.id}/livestock/${g.id}`}
+                                className="underline-offset-4 hover:underline"
+                              >
+                                {g.identifier}
+                                {g.breed && (
+                                  <span className="font-normal text-muted">
+                                    {" "}
+                                    {g.breed}
+                                  </span>
+                                )}
+                              </Link>
                             </CardTitle>
                           </div>
 
-                          <div className="flex flex-wrap items-start gap-6">
+                          <div className="flex flex-wrap items-center gap-6">
                             {g.latestWeight && (
                               <div className="text-start md:text-end">
                                 <p className="text-xs text-muted">
@@ -166,6 +173,15 @@ async function CachedLivestockContent({
                                 </span>
                               </p>
                             </div>
+
+                            <Button asChild variant="outline" size="sm">
+                              <Link
+                                href={`/dashboard/${farm.id}/livestock/${g.id}`}
+                              >
+                                Open details
+                                <ArrowUpRight className="h-3.5 w-3.5" />
+                              </Link>
+                            </Button>
                           </div>
                         </div>
                       </CardHeader>
@@ -202,6 +218,33 @@ async function CachedLivestockContent({
                               </dd>
                             </div>
                           )}
+                          <div>
+                            <dt className="text-muted">Direct income</dt>
+                            <dd className="font-medium tabular-nums text-ink-strong">
+                              {formatCurrency(
+                                g.financials.incomeNet,
+                                farm.currency || "ZAR"
+                              )}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Costs (net)</dt>
+                            <dd className="font-medium tabular-nums text-ink-strong">
+                              {formatCurrency(
+                                g.financials.expensesNet,
+                                farm.currency || "ZAR"
+                              )}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Net margin</dt>
+                            <dd className="font-medium tabular-nums text-ink-strong">
+                              {formatCurrency(
+                                g.financials.netMarginNet,
+                                farm.currency || "ZAR"
+                              )}
+                            </dd>
+                          </div>
                         </dl>
 
                         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">

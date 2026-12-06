@@ -32,6 +32,7 @@ export function LivestockHealthForm({
   groups,
   workers,
   vetBatches,
+  defaultLivestockGroupId,
   onSuccess,
 }: {
   groups: { id: string; identifier: string }[];
@@ -46,15 +47,16 @@ export function LivestockHealthForm({
     batchNumber: string | null;
     item?: { name: string } | undefined;
   }[];
+  defaultLivestockGroupId?: string;
   onSuccess?: () => void;
 }) {
   const form = useForm<LivestockHealthFormValues>({
     resolver: valibotResolver(LivestockHealthSchema),
     defaultValues: {
-      livestockGroupId: groups[0]?.id || "",
+      livestockGroupId: defaultLivestockGroupId || groups[0]?.id || "",
       treatmentType: "vaccination",
       inventoryBatchId: "none",
-      administeredByWorkerId: workers[0]?.id || "",
+      administeredByWorkerId: workers[0]?.id || "none",
       dosage: "2.5",
       dosageUnit: "ml",
       administrationRoute: "Subcutaneous (SC)",
@@ -246,6 +248,7 @@ export function LivestockHealthForm({
                     <SelectValue placeholder="Choose who gave it" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="none">Not assigned</SelectItem>
                     {workers.map((w) => (
                       <SelectItem key={w.id} value={w.id}>
                         {w.firstName} {w.lastName} (

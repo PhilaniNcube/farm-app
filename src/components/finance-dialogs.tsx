@@ -1,0 +1,196 @@
+"use client";
+
+import * as React from "react";
+import { Plus, Trash2, Receipt } from "lucide-react";
+import {
+  deleteSaleLineItemAction,
+  updateSaleStatusAction,
+} from "@/lib/actions";
+import { RecordSaleForm } from "@/components/forms/record-sale-form";
+import { AddSaleLineForm } from "@/components/forms/add-sale-line-form";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+export function RecordSaleDialog({
+  currency = "ZAR",
+  cropOptions = [],
+  cropPlantings = [],
+  livestockGroups = [],
+}: {
+  currency?: string;
+  cropOptions?: { id: string; label: string }[];
+  cropPlantings?: {
+    id: string;
+    label: string;
+    cropCatalogId?: string;
+  }[];
+  livestockGroups?: {
+    id: string;
+    label: string;
+    species?: string;
+  }[];
+}) {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm">
+          <Receipt className="h-3.5 w-3.5" />
+          Record a sale
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Record a sale or income</DialogTitle>
+          <DialogDescription>
+            Enter the buyer and tag each line to the crop or animal group it
+            came from.
+          </DialogDescription>
+        </DialogHeader>
+        <RecordSaleForm
+          currency={currency}
+          cropOptions={cropOptions}
+          cropPlantings={cropPlantings}
+          livestockGroups={livestockGroups}
+          onSuccess={() => setOpen(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function AddSaleLineDialog({
+  sale,
+  currency = "ZAR",
+  cropOptions = [],
+  cropPlantings = [],
+  livestockGroups = [],
+  buttonVariant = "outline",
+  buttonSize = "sm",
+  buttonLabel = "Add line",
+}: {
+  sale: { id: string; buyerName: string; invoiceNumber: string | null };
+  currency?: string;
+  cropOptions?: { id: string; label: string }[];
+  cropPlantings?: {
+    id: string;
+    label: string;
+    cropCatalogId?: string;
+  }[];
+  livestockGroups?: {
+    id: string;
+    label: string;
+    species?: string;
+  }[];
+  buttonVariant?: "default" | "outline" | "secondary" | "ghost";
+  buttonSize?: "default" | "sm" | "lg" | "icon";
+  buttonLabel?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant={buttonVariant} size={buttonSize} className="h-8 text-xs">
+          <Plus className="h-3 w-3" />
+          {buttonLabel}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Add a line to this sale</DialogTitle>
+          <DialogDescription>
+            {sale.buyerName} ({sale.invoiceNumber || "no invoice number"}).
+            Choose the crop or animal type this income belongs to.
+          </DialogDescription>
+        </DialogHeader>
+        <AddSaleLineForm
+          saleId={sale.id}
+          currency={currency}
+          cropOptions={cropOptions}
+          cropPlantings={cropPlantings}
+          livestockGroups={livestockGroups}
+          onSuccess={() => setOpen(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function DeleteSaleLineButton({ lineId }: { lineId: string }) {
+  const [isPending, startTransition] = React.useTransition();
+
+  return (
+    <button
+      type="button"
+      disabled={isPending}
+      onClick={() => {
+        if (confirm("Remove this line from the sale?")) {
+          startTransition(async () => {
+            const fd = new FormData();
+            fd.set("lineId", lineId);
+            await deleteSaleLineItemAction(fd);
+          });
+        }
+      }}
+      className="inline-flex h-7 w-7 items-center justify-center text-muted transition-colors hover:bg-surface-strong hover:text-ink-strong disabled:opacity-50 cursor-pointer"
+      title="Remove line"
+    >
+      <Trash2 className="h-3.5 w-3.5" />
+      <span className="sr-only">Remove line</span>
+    </button>
+  );
+}
+
+export function SaleStatusSelector({
+  saleId,
+  currentStatus,
+}: {
+  saleId: string;
+  currentStatus: "draft" | "invoiced" | "paid" | "cancelled";
+}) {
+  const [isPending, startTransition] = React.useTransition();
+
+  return (
+    <Select
+      disabled={isPending}
+      value={currentStatus}
+      onValueChange={(next) => {
+        startTransition(() => {
+          updateSaleStatusAction(
+            saleId,
+            next as "draft" | "invoiced" | "paid" | "cancelled"
+          );
+        });
+      }}
+    >
+      <SelectTrigger
+        aria-label="Change sale status"
+        className="h-8 w-28 px-2.5 text-xs"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="paid">Paid</SelectItem>
+        <SelectItem value="invoiced">Invoiced</SelectItem>
+        <SelectItem value="draft">Draft</SelectItem>
+        <SelectItem value="cancelled">Cancelled</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}

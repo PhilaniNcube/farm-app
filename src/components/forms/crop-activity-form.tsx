@@ -83,6 +83,7 @@ interface CropActivityFormProps {
   }[];
   inventoryBatches?: InventoryBatchOption[];
   chemicalBatches?: InventoryBatchOption[];
+  defaultPlantingId?: string;
   onSuccess?: () => void;
 }
 
@@ -91,6 +92,7 @@ export function CropActivityForm({
   workers,
   inventoryBatches,
   chemicalBatches = [],
+  defaultPlantingId,
   onSuccess,
 }: CropActivityFormProps) {
   // Consolidate batches: prioritize inventoryBatches if passed, else chemicalBatches
@@ -106,7 +108,7 @@ export function CropActivityForm({
   const form = useForm<CropActivityFormValues>({
     resolver: valibotResolver(CropActivitySchema),
     defaultValues: {
-      plantingId: plantings[0]?.id || "",
+      plantingId: defaultPlantingId || plantings[0]?.id || "",
       activityType: "chemical_spray",
       supervisorWorkerId: "none",
       inventoryBatchId: "none",

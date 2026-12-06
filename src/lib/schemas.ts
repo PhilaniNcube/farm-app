@@ -470,8 +470,208 @@ export const AddPurchaseLineItemSchema = v.object({
   itemCategory: v.string(),
   storageLocation: v.string(),
   cropPlantingId: v.string(),
+  cropCatalogId: v.string(),
   livestockGroupId: v.string(),
+  livestockSpecies: v.string(),
 });
 export type AddPurchaseLineItemFormValues = v.InferOutput<
   typeof AddPurchaseLineItemSchema
+>;
+
+// 9. Sales / Income Schemas
+export const RecordSaleSchema = v.object({
+  buyerName: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Buyer name is required.")
+  ),
+  invoiceNumber: v.pipe(v.string(), v.trim()),
+  saleDate: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Sale date is required.")
+  ),
+  status: v.picklist(["draft", "invoiced", "paid"], "Choose a status."),
+  totalGrossAmount: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Total amount is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Total amount must be more than 0."
+    )
+  ),
+  paymentMethod: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Payment method is required.")
+  ),
+  notes: v.pipe(v.string(), v.trim()),
+});
+export type RecordSaleFormValues = v.InferOutput<typeof RecordSaleSchema>;
+
+export const AddSaleLineItemSchema = v.object({
+  saleId: v.pipe(v.string(), v.nonEmpty("Sale ID is required.")),
+  sourceType: v.picklist(
+    ["crop_sale", "livestock_sale", "animal_product", "other_income"],
+    "Choose what was sold."
+  ),
+  cropPlantingId: v.string(),
+  cropCatalogId: v.string(),
+  livestockGroupId: v.string(),
+  livestockSpecies: v.string(),
+  description: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Description is required.")
+  ),
+  quantity: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Quantity is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Quantity must be greater than 0."
+    )
+  ),
+  unitOfMeasure: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Unit is required.")
+  ),
+  unitPriceNet: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Unit price is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) >= 0,
+      "Unit price must be 0 or higher."
+    )
+  ),
+  taxRate: v.string(),
+});
+export type AddSaleLineItemFormValues = v.InferOutput<
+  typeof AddSaleLineItemSchema
+>;
+
+// 10. Direct Entity Expense & Income Schemas (for Crop & Livestock detail pages)
+export const DirectEntityExpenseSchema = v.object({
+  entityType: v.picklist(["crop_planting", "livestock_group"]),
+  entityId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Target item is required.")
+  ),
+  vendorName: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Supplier or payee is required.")
+  ),
+  invoiceNumber: v.pipe(v.string(), v.trim()),
+  purchaseDate: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Date is required.")
+  ),
+  paymentMethod: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Payment method is required.")
+  ),
+  status: v.picklist(["paid", "received", "draft"], "Choose a status."),
+  description: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Description is required.")
+  ),
+  quantity: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Quantity is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Quantity must be greater than 0."
+    )
+  ),
+  unitOfMeasure: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Unit is required.")
+  ),
+  unitPriceNet: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Unit price is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) >= 0,
+      "Unit price must be 0 or higher."
+    )
+  ),
+  taxRate: v.pipe(v.string(), v.trim()),
+});
+export type DirectEntityExpenseFormValues = v.InferOutput<
+  typeof DirectEntityExpenseSchema
+>;
+
+export const DirectEntityIncomeSchema = v.object({
+  entityType: v.picklist(["crop_planting", "livestock_group"]),
+  entityId: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Target item is required.")
+  ),
+  sourceType: v.picklist(
+    ["crop_sale", "livestock_sale", "animal_product", "other_income"],
+    "Choose what was sold."
+  ),
+  buyerName: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Buyer name is required.")
+  ),
+  invoiceNumber: v.pipe(v.string(), v.trim()),
+  saleDate: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Date is required.")
+  ),
+  paymentMethod: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Payment method is required.")
+  ),
+  status: v.picklist(["paid", "invoiced", "draft"], "Choose a status."),
+  description: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Description is required.")
+  ),
+  quantity: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Quantity is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+      "Quantity must be greater than 0."
+    )
+  ),
+  unitOfMeasure: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Unit is required.")
+  ),
+  unitPriceNet: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Unit price is required."),
+    v.check(
+      (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) >= 0,
+      "Unit price must be 0 or higher."
+    )
+  ),
+  taxRate: v.pipe(v.string(), v.trim()),
+  notes: v.pipe(v.string(), v.trim()),
+});
+export type DirectEntityIncomeFormValues = v.InferOutput<
+  typeof DirectEntityIncomeSchema
 >;

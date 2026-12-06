@@ -144,22 +144,21 @@ async function CachedFarmDashboardContent({
           linkLabel="Open livestock"
         />
         <StatTile
-          label="Stock on hand"
+          label="Net margin (net)"
           value={formatCurrency(
-            data.metrics.inventoryValue,
+            data.metrics.netProfitNet,
             data.farm?.currency || "ZAR"
           )}
           detail={`${plural(
-            data.metrics.activeWorkersCount,
-            "field worker",
-            "field workers"
-          )}, ${plural(
-            data.metrics.systemMembersCount,
-            "person with a login",
-            "people with a login"
+            data.metrics.enterpriseCount,
+            "crop & animal enterprise",
+            "crop & animal enterprises"
+          )} · Stock ${formatCurrency(
+            data.metrics.inventoryValue,
+            data.farm?.currency || "ZAR"
           )}`}
-          href={`/dashboard/${farmId}/storage`}
-          linkLabel="Open purchases"
+          href={`/dashboard/${farmId}/finances`}
+          linkLabel="Open finances"
         />
       </section>
 
@@ -204,9 +203,12 @@ async function CachedFarmDashboardContent({
                     {data.recentPlantings.map((plt) => (
                       <tr key={plt.id} className="border-b border-line last:border-b-0">
                         <td className="py-3 pe-4">
-                          <span className="font-medium text-ink-strong">
+                          <Link
+                            href={`/dashboard/${farmId}/crops/${plt.id}`}
+                            className="font-medium text-ink-strong underline-offset-4 hover:underline"
+                          >
                             {plt.crop?.commonName || "Crop"}
-                          </span>
+                          </Link>
                           {plt.crop?.variety && (
                             <span className="block text-xs text-muted">
                               {plt.crop.variety}
@@ -271,9 +273,12 @@ async function CachedFarmDashboardContent({
                     {data.recentLivestock.map((lvs) => (
                       <tr key={lvs.id} className="border-b border-line last:border-b-0">
                         <td className="py-3 pe-4">
-                          <span className="font-medium text-ink-strong">
+                          <Link
+                            href={`/dashboard/${farmId}/livestock/${lvs.id}`}
+                            className="font-medium text-ink-strong underline-offset-4 hover:underline"
+                          >
                             {lvs.identifier}
-                          </span>
+                          </Link>
                           <span className="block text-xs text-muted">
                             {lvs.breed || lvs.species}
                           </span>
@@ -363,6 +368,11 @@ async function CachedFarmDashboardContent({
                   href: `/dashboard/${farmId}/storage`,
                   title: "Purchases",
                   text: "Supplier invoices, receipts and stock on hand.",
+                },
+                {
+                  href: `/dashboard/${farmId}/finances`,
+                  title: "Finances",
+                  text: "Separate P&L, sales and expenses per crop and animal.",
                 },
               ].map((item) => (
                 <li key={item.href} className="bg-paper">

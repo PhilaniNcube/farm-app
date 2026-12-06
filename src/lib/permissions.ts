@@ -15,7 +15,9 @@ export type FarmPermission =
   | "workers:read"
   | "workers:write"
   | "storage:read"
-  | "storage:write";
+  | "storage:write"
+  | "finances:read"
+  | "finances:write";
 
 export const ROLE_PERMISSIONS: Record<FarmRole, FarmPermission[]> = {
   owner: [
@@ -30,6 +32,8 @@ export const ROLE_PERMISSIONS: Record<FarmRole, FarmPermission[]> = {
     "workers:write",
     "storage:read",
     "storage:write",
+    "finances:read",
+    "finances:write",
   ],
   admin: [
     "farm:admin",
@@ -43,6 +47,8 @@ export const ROLE_PERMISSIONS: Record<FarmRole, FarmPermission[]> = {
     "workers:write",
     "storage:read",
     "storage:write",
+    "finances:read",
+    "finances:write",
   ],
   manager: [
     "parcels:read",
@@ -55,18 +61,22 @@ export const ROLE_PERMISSIONS: Record<FarmRole, FarmPermission[]> = {
     "workers:write",
     "storage:read",
     "storage:write",
+    "finances:read",
+    "finances:write",
   ],
   agronomist: [
     "parcels:read",
     "crops:read",
     "crops:write",
     "storage:read",
+    "finances:read",
   ],
   member: [
     "parcels:read",
     "crops:read",
     "livestock:read",
     "storage:read",
+    "finances:read",
   ],
 };
 

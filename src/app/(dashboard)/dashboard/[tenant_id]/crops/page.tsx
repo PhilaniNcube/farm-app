@@ -1,4 +1,6 @@
 import * as React from "react";
+import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import { getActiveTenantContext } from "@/lib/tenant-context";
 import { getCachedCropsAndPlantings } from "@/lib/queries";
 import {
@@ -8,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   CropCatalogDialog,
@@ -15,7 +18,7 @@ import {
   LogCropActivityDialog,
   PlantingStatusSelector,
 } from "@/components/crop-dialogs";
-import { formatDate, formatNumber, plural } from "@/lib/utils";
+import { formatCurrency, formatDate, formatNumber, plural } from "@/lib/utils";
 import {
   activityTypeLabels,
   plainLabel,
@@ -100,13 +103,18 @@ async function CachedCropsContent({
                       {plt.parcel?.name || "No field"}
                     </p>
                     <CardTitle className="text-lg">
-                      {plt.crop?.commonName}
-                      {plt.crop?.variety && (
-                        <span className="font-normal text-muted">
-                          {" "}
-                          {plt.crop.variety}
-                        </span>
-                      )}
+                      <Link
+                        href={`/dashboard/${farm.id}/crops/${plt.id}`}
+                        className="underline-offset-4 hover:underline"
+                      >
+                        {plt.crop?.commonName}
+                        {plt.crop?.variety && (
+                          <span className="font-normal text-muted">
+                            {" "}
+                            {plt.crop.variety}
+                          </span>
+                        )}
+                      </Link>
                     </CardTitle>
                   </div>
 
@@ -123,6 +131,12 @@ async function CachedCropsContent({
                       plantingId={plt.id}
                       currentStatus={plt.status}
                     />
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={`/dashboard/${farm.id}/crops/${plt.id}`}>
+                        Open details
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </Button>
                   </div>
                 </div>
               </CardHeader>
@@ -149,6 +163,24 @@ async function CachedCropsContent({
                       </dd>
                     </div>
                   )}
+                  <div>
+                    <dt className="text-muted">Direct income</dt>
+                    <dd className="font-medium tabular-nums text-ink-strong">
+                      {formatCurrency(plt.financials.incomeNet, farm.currency || "ZAR")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted">Costs (net)</dt>
+                    <dd className="font-medium tabular-nums text-ink-strong">
+                      {formatCurrency(plt.financials.expensesNet, farm.currency || "ZAR")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted">Net margin</dt>
+                    <dd className="font-medium tabular-nums text-ink-strong">
+                      {formatCurrency(plt.financials.netMarginNet, farm.currency || "ZAR")}
+                    </dd>
+                  </div>
                 </dl>
 
                 <div className="space-y-2">

@@ -29,17 +29,22 @@ import {
 
 export function LivestockWeightForm({
   groups,
+  defaultLivestockGroupId,
   onSuccess,
 }: {
   groups: { id: string; identifier: string; trackingMode: string }[];
+  defaultLivestockGroupId?: string;
   onSuccess?: () => void;
 }) {
+  const initialGroupId = defaultLivestockGroupId || groups[0]?.id || "";
+  const initialGroup = groups.find((g) => g.id === initialGroupId);
   const form = useForm<LivestockWeightFormValues>({
     resolver: valibotResolver(LivestockWeightSchema),
     defaultValues: {
-      livestockGroupId: groups[0]?.id || "",
+      livestockGroupId: initialGroupId,
       weightKg: "285.0",
-      isSampleAverage: "false",
+      isSampleAverage:
+        initialGroup?.trackingMode === "cohort_batch" ? "true" : "false",
     },
   });
 

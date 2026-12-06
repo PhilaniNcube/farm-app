@@ -38,7 +38,11 @@ import { formatCurrency } from "@/lib/utils";
 
 interface LineItemDraft {
   id: string;
-  lineDestination: "inventory_stock" | "direct_crop" | "direct_livestock" | "farm_overhead";
+  lineDestination:
+    | "inventory_stock"
+    | "direct_crop"
+    | "direct_livestock"
+    | "farm_overhead";
   description: string;
   quantity: string;
   unitOfMeasure: string;
@@ -46,19 +50,31 @@ interface LineItemDraft {
   itemCategory?: string;
   storageLocation?: string;
   cropPlantingId?: string;
+  cropCatalogId?: string;
   livestockGroupId?: string;
+  livestockSpecies?: string;
 }
 
 interface UploadReceiptFormProps {
   onSuccess?: () => void;
   currency?: string;
-  cropPlantings?: { id: string; label: string }[];
-  livestockGroups?: { id: string; label: string }[];
+  cropOptions?: { id: string; label: string }[];
+  cropPlantings?: {
+    id: string;
+    label: string;
+    cropCatalogId?: string;
+  }[];
+  livestockGroups?: {
+    id: string;
+    label: string;
+    species?: string;
+  }[];
 }
 
 export function UploadReceiptForm({
   onSuccess,
   currency = "ZAR",
+  cropOptions = [],
   cropPlantings = [],
   livestockGroups = [],
 }: UploadReceiptFormProps) {
@@ -197,6 +213,10 @@ export function UploadReceiptForm({
         unitPriceNet: "",
         itemCategory: "seed",
         storageLocation: "Main Store",
+        cropPlantingId: "none",
+        cropCatalogId: cropOptions[0]?.id || "none",
+        livestockGroupId: "none",
+        livestockSpecies: "none",
       },
     ]);
     setShowLineItemsSection(true);
@@ -415,7 +435,17 @@ export function UploadReceiptForm({
                       <Select
                         value={item.lineDestination}
                         onValueChange={(val: any) =>
-                          handleUpdateLineDraft(item.id, { lineDestination: val })
+                          handleUpdateLineDraft(item.id, {
+                            lineDestination: val,
+                            cropPlantingId: "none",
+                            cropCatalogId:
+                              val === "direct_crop"
+                                ? cropOptions[0]?.id || "none"
+                                : "none",
+                            livestockGroupId: "none",
+                            livestockSpecies:
+                              val === "direct_livestock" ? "cattle" : "none",
+                          })
                         }
                       >
                         <SelectTrigger className="h-8 text-xs">
@@ -452,6 +482,137 @@ export function UploadReceiptForm({
                       />
                     </div>
                   </div>
+
+                  {item.lineDestination === "direct_crop" && (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs text-neutral-500">Crop</label>
+                        <Select
+                          value={item.cropCatalogId || "none"}
+                          onValueChange={(val) =>
+                            handleUpdateLineDraft(item.id, {
+                              cropCatalogId: val,
+                            })
+                          }
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Choose a crop</SelectItem>
+                            {cropOptions.map((c) => (
+                              <SelectItem key={c.id} value={c.id}>
+                                {c.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {cropPlantings.length > 0 && (
+                        <div>
+                          <label className="text-xs text-neutral-500">
+                            Planting (optional)
+                          </label>
+                          <Select
+                            value={item.cropPlantingId || "none"}
+                            onValueChange={(val) => {
+                              const matched = cropPlantings.find(
+                                (p) => p.id === val
+                              );
+                              handleUpdateLineDraft(item.id, {
+                                cropPlantingId: val,
+                                ...(matched?.cropCatalogId
+                                  ? { cropCatalogId: matched.cropCatalogId }
+                                  : {}),
+                              });
+                            }}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">
+                                Any planting of this crop
+                              </SelectItem>
+                              {cropPlantings.map((p) => (
+                                <SelectItem key={p.id} value={p.id}>
+                                  {p.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {item.lineDestination === "direct_livestock" && (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs text-neutral-500">
+                          Animal type
+                        </label>
+                        <Select
+                          value={item.livestockSpecies || "none"}
+                          onValueChange={(val) =>
+                            handleUpdateLineDraft(item.id, {
+                              livestockSpecies: val,
+                            })
+                          }
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">
+                              Choose animal type
+                            </SelectItem>
+                            <SelectItem value="cattle">Cattle</SelectItem>
+                            <SelectItem value="sheep">Sheep</SelectItem>
+                            <SelectItem value="goat">Goats</SelectItem>
+                            <SelectItem value="pig">Pigs</SelectItem>
+                            <SelectItem value="chicken">Poultry</SelectItem>
+                            <SelectItem value="fish">Fish</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {livestockGroups.length > 0 && (
+                        <div>
+                          <label className="text-xs text-neutral-500">
+                            Animal / group (optional)
+                          </label>
+                          <Select
+                            value={item.livestockGroupId || "none"}
+                            onValueChange={(val) => {
+                              const matched = livestockGroups.find(
+                                (g) => g.id === val
+                              );
+                              handleUpdateLineDraft(item.id, {
+                                livestockGroupId: val,
+                                ...(matched?.species
+                                  ? { livestockSpecies: matched.species }
+                                  : {}),
+                              });
+                            }}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">
+                                All animals of this type
+                              </SelectItem>
+                              {livestockGroups.map((g) => (
+                                <SelectItem key={g.id} value={g.id}>
+                                  {g.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-3 gap-2">
                     <div>

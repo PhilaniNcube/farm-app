@@ -37,6 +37,7 @@ export function AppShell({
     { href: sectionHref("livestock"), label: "Livestock", icon: "livestock" },
     { href: sectionHref("identity"), label: "People", icon: "people" },
     { href: sectionHref("storage"), label: "Purchases", icon: "purchases" },
+    { href: sectionHref("finances"), label: "Finances", icon: "finances" },
   ];
 
   return (

@@ -15,12 +15,22 @@ import {
 
 interface UploadReceiptDialogProps {
   currency?: string;
-  cropPlantings?: { id: string; label: string }[];
-  livestockGroups?: { id: string; label: string }[];
+  cropOptions?: { id: string; label: string }[];
+  cropPlantings?: {
+    id: string;
+    label: string;
+    cropCatalogId?: string;
+  }[];
+  livestockGroups?: {
+    id: string;
+    label: string;
+    species?: string;
+  }[];
 }
 
 export function UploadReceiptDialog({
   currency = "ZAR",
+  cropOptions = [],
   cropPlantings = [],
   livestockGroups = [],
 }: UploadReceiptDialogProps = {}) {
@@ -44,6 +54,7 @@ export function UploadReceiptDialog({
         </DialogHeader>
         <UploadReceiptForm
           currency={currency}
+          cropOptions={cropOptions}
           cropPlantings={cropPlantings}
           livestockGroups={livestockGroups}
           onSuccess={() => setOpen(false)}

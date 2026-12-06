@@ -400,22 +400,74 @@ CREATE TABLE IF NOT EXISTS purchase_line_items (
     inventory_item_id TEXT REFERENCES inventory_items(id) ON DELETE SET NULL,
     created_inventory_batch_id TEXT REFERENCES inventory_batches(id) ON DELETE SET NULL,
     crop_planting_id TEXT REFERENCES crop_plantings(id) ON DELETE SET NULL,
+    crop_catalog_id TEXT REFERENCES crop_catalog(id) ON DELETE SET NULL,
     livestock_group_id TEXT REFERENCES livestock_groups(id) ON DELETE SET NULL,
+    livestock_species TEXT CHECK (livestock_species IS NULL OR livestock_species IN ('cattle', 'sheep', 'goat', 'pig', 'chicken', 'fish')),
     land_parcel_id TEXT REFERENCES land_parcels(id) ON DELETE SET NULL,
     account_id TEXT NOT NULL REFERENCES chart_of_accounts(id) ON DELETE RESTRICT,
     
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     CHECK (
         (line_destination = 'inventory_stock' AND inventory_item_id IS NOT NULL) OR
-        (line_destination = 'direct_crop' AND crop_planting_id IS NOT NULL) OR
-        (line_destination = 'direct_livestock' AND livestock_group_id IS NOT NULL) OR
+        (line_destination = 'direct_crop' AND (crop_planting_id IS NOT NULL OR crop_catalog_id IS NOT NULL)) OR
+        (line_destination = 'direct_livestock' AND (livestock_group_id IS NOT NULL OR livestock_species IS NOT NULL)) OR
         (line_destination = 'farm_overhead')
     )
 );
 
 CREATE INDEX IF NOT EXISTS idx_purchase_lines_parent ON purchase_line_items(purchase_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_lines_crop ON purchase_line_items(crop_planting_id);
+CREATE INDEX IF NOT EXISTS idx_purchase_lines_catalog ON purchase_line_items(crop_catalog_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_lines_livestock ON purchase_line_items(livestock_group_id);
+CREATE INDEX IF NOT EXISTS idx_purchase_lines_species ON purchase_line_items(livestock_species);
+
+-- ============================================================================
+-- 7B. SALES, INCOME & REVENUE ATTRIBUTION
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS sales (
+    id TEXT PRIMARY KEY,
+    farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+    buyer_name TEXT NOT NULL,
+    invoice_number TEXT,
+    sale_date TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'paid' CHECK (status IN ('draft', 'invoiced', 'paid', 'cancelled')),
+    total_tax_amount REAL DEFAULT 0.0,
+    total_gross_amount REAL NOT NULL,
+    payment_method TEXT,
+    notes TEXT,
+    recorded_by TEXT NOT NULL REFERENCES user(id),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_sales_farm ON sales(farm_id, sale_date DESC);
+
+CREATE TABLE IF NOT EXISTS sale_line_items (
+    id TEXT PRIMARY KEY,
+    sale_id TEXT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+    source_type TEXT NOT NULL CHECK (source_type IN (
+        'crop_sale', 'livestock_sale', 'animal_product', 'other_income'
+    )),
+    description TEXT NOT NULL,
+    quantity REAL NOT NULL CHECK (quantity > 0),
+    unit_of_measure TEXT NOT NULL,
+    unit_price_net REAL NOT NULL,
+    tax_rate REAL DEFAULT 0.15,
+    line_total_net REAL GENERATED ALWAYS AS (ROUND(quantity * unit_price_net, 2)) STORED,
+    crop_planting_id TEXT REFERENCES crop_plantings(id) ON DELETE SET NULL,
+    crop_catalog_id TEXT REFERENCES crop_catalog(id) ON DELETE SET NULL,
+    livestock_group_id TEXT REFERENCES livestock_groups(id) ON DELETE SET NULL,
+    livestock_species TEXT CHECK (livestock_species IS NULL OR livestock_species IN ('cattle', 'sheep', 'goat', 'pig', 'chicken', 'fish')),
+    production_yield_id TEXT REFERENCES production_yields(id) ON DELETE SET NULL,
+    account_id TEXT NOT NULL REFERENCES chart_of_accounts(id) ON DELETE RESTRICT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_sale_lines_parent ON sale_line_items(sale_id);
+CREATE INDEX IF NOT EXISTS idx_sale_lines_crop ON sale_line_items(crop_planting_id);
+CREATE INDEX IF NOT EXISTS idx_sale_lines_catalog ON sale_line_items(crop_catalog_id);
+CREATE INDEX IF NOT EXISTS idx_sale_lines_livestock ON sale_line_items(livestock_group_id);
+CREATE INDEX IF NOT EXISTS idx_sale_lines_species ON sale_line_items(livestock_species);
 
 -- ============================================================================
 -- 8. OVERHEAD ENGINE: MACHINERY & LABOR CREWS
@@ -438,7 +490,9 @@ CREATE TABLE IF NOT EXISTS machinery_usage_logs (
     machinery_id TEXT NOT NULL REFERENCES farm_machinery(id) ON DELETE RESTRICT,
     operator_worker_id TEXT REFERENCES farm_workers(id),
     crop_planting_id TEXT REFERENCES crop_plantings(id) ON DELETE SET NULL,
+    crop_catalog_id TEXT REFERENCES crop_catalog(id) ON DELETE SET NULL,
     livestock_group_id TEXT REFERENCES livestock_groups(id) ON DELETE SET NULL,
+    livestock_species TEXT CHECK (livestock_species IS NULL OR livestock_species IN ('cattle', 'sheep', 'goat', 'pig', 'chicken', 'fish')),
     land_parcel_id TEXT REFERENCES land_parcels(id) ON DELETE SET NULL,
     hours_run REAL NOT NULL CHECK (hours_run > 0),
     logged_date TEXT NOT NULL,
@@ -460,7 +514,9 @@ CREATE TABLE IF NOT EXISTS labor_allocation_logs (
     crew_id TEXT REFERENCES farm_labor_crews(id) ON DELETE RESTRICT,
     supervisor_user_id TEXT REFERENCES user(id),
     crop_planting_id TEXT REFERENCES crop_plantings(id) ON DELETE SET NULL,
+    crop_catalog_id TEXT REFERENCES crop_catalog(id) ON DELETE SET NULL,
     livestock_group_id TEXT REFERENCES livestock_groups(id) ON DELETE SET NULL,
+    livestock_species TEXT CHECK (livestock_species IS NULL OR livestock_species IN ('cattle', 'sheep', 'goat', 'pig', 'chicken', 'fish')),
     land_parcel_id TEXT REFERENCES land_parcels(id) ON DELETE SET NULL,
     number_of_workers INTEGER NOT NULL CHECK (number_of_workers > 0),
     hours_worked REAL NOT NULL CHECK (hours_worked > 0),
