@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { CROP_ACTIVITY_TYPES } from "./labels";
 
 export interface FormActionState {
   status: "idle" | "success" | "error";
@@ -241,19 +242,7 @@ export const CropActivitySchema = v.object({
     v.trim(),
     v.nonEmpty("Planting is required.")
   ),
-  activityType: v.picklist(
-    [
-      "chemical_spray",
-      "fertilization",
-      "seeding",
-      "irrigation",
-      "scouting",
-      "tillage",
-      "harvest",
-      "slashing",
-    ],
-    "Choose the type of work."
-  ),
+  activityType: v.picklist(CROP_ACTIVITY_TYPES, "Choose the type of work."),
   supervisorWorkerId: v.string(),
   inventoryBatchId: v.string(),
   appliedQuantity: v.string(),

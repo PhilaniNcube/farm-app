@@ -434,6 +434,57 @@ async function upgradeSpeciesCheckConstraints() {
   }
 }
 
+async function upgradeCropActivityTypeCheckConstraint() {
+  const meta = await libsqlClient.execute(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'crop_activities';"
+  );
+  const tableSql = String(meta.rows[0]?.sql || "");
+  if (
+    tableSql &&
+    tableSql.includes("CHECK") &&
+    (!tableSql.includes("'weeding'") ||
+      !tableSql.includes("'field_maintenance'") ||
+      !tableSql.includes("'other'"))
+  ) {
+    await libsqlClient.executeMultiple(`
+      PRAGMA foreign_keys = OFF;
+      CREATE TABLE crop_activities_new (
+          id TEXT PRIMARY KEY,
+          farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+          planting_id TEXT NOT NULL REFERENCES crop_plantings(id) ON DELETE CASCADE,
+          activity_type TEXT NOT NULL CHECK (activity_type IN (
+              'land_clearing', 'tillage', 'soil_amendment', 'ridging', 'mulching',
+              'seeding', 'transplanting', 'replanting', 'fertilization',
+              'chemical_spray', 'irrigation', 'weeding', 'thinning', 'pruning',
+              'trellising', 'scouting', 'sampling', 'harvest', 'mowing', 'baling',
+              'slashing', 'residue_management', 'field_maintenance', 'other'
+          )),
+          executed_by_user_id TEXT REFERENCES user(id),
+          supervisor_worker_id TEXT REFERENCES farm_workers(id),
+          started_at TEXT NOT NULL,
+          completed_at TEXT,
+          weather_conditions TEXT,
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      INSERT INTO crop_activities_new (
+          id, farm_id, planting_id, activity_type, executed_by_user_id,
+          supervisor_worker_id, started_at, completed_at, weather_conditions,
+          notes, created_at
+      )
+      SELECT
+          id, farm_id, planting_id, activity_type, executed_by_user_id,
+          supervisor_worker_id, started_at, completed_at, weather_conditions,
+          notes, created_at
+      FROM crop_activities;
+      DROP TABLE crop_activities;
+      ALTER TABLE crop_activities_new RENAME TO crop_activities;
+      CREATE INDEX IF NOT EXISTS idx_crop_activities_planting ON crop_activities(planting_id);
+      PRAGMA foreign_keys = ON;
+    `);
+  }
+}
+
 export async function ensureSchemaInitialized() {
   const sqlPath = path.join(process.cwd(), "src", "db", "raw-schema.sql");
   const rawSql = fs.readFileSync(sqlPath, "utf-8");
@@ -442,6 +493,7 @@ export async function ensureSchemaInitialized() {
   await libsqlClient.executeMultiple(rawSql);
   await upgradeExistingTablesAndCleanupBusinessUnits();
   await upgradeSpeciesCheckConstraints();
+  await upgradeCropActivityTypeCheckConstraint();
 }
 
 const isDirectRun =

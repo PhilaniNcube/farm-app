@@ -138,9 +138,9 @@ export function LogCropActivityDialog({
         <DialogHeader>
           <DialogTitle>Record field work</DialogTitle>
           <DialogDescription>
-            Record work done in a field: planting, fertilizer, sprays,
-            irrigation, checks or harvest. Stock used is taken off your
-            inventory.
+            Record work done in a field: land prep, planting, weeding,
+            fertilizer, sprays, pruning, checks or harvest. Stock used is taken
+            off your inventory.
           </DialogDescription>
         </DialogHeader>
         <CropActivityForm

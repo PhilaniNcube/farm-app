@@ -15,8 +15,10 @@ import { uploadFarmObject, confirmR2Upload } from "./r2";
 import { MAX_SERVER_UPLOAD_BYTES, formatBytes } from "./document-upload";
 import { getRolePermissions } from "./permissions";
 import {
+  CROP_ACTIVITY_TYPES,
   LIVESTOCK_SPECIES,
   PURCHASE_STOCK_CATEGORIES,
+  type CropActivityType,
   type LivestockSpecies,
   type PurchaseStockCategory,
 } from "./labels";
@@ -775,15 +777,12 @@ export async function logCropActivityAction(formData: FormData) {
   const { farm, user } = await getActiveTenantContext();
 
   const plantingId = String(formData.get("plantingId") || "").trim();
-  const activityType = String(formData.get("activityType") || "scouting") as
-    | "tillage"
-    | "seeding"
-    | "fertilization"
-    | "chemical_spray"
-    | "irrigation"
-    | "scouting"
-    | "harvest"
-    | "slashing";
+  const rawActivityType = String(formData.get("activityType") || "scouting").trim();
+  const activityType: CropActivityType = (
+    CROP_ACTIVITY_TYPES as readonly string[]
+  ).includes(rawActivityType)
+    ? (rawActivityType as CropActivityType)
+    : "scouting";
   const supervisorWorkerId = String(
     formData.get("supervisorWorkerId") || ""
   ).trim();
@@ -929,8 +928,11 @@ export async function logCropActivityAction(formData: FormData) {
     });
   }
 
-  // If seeding, advance planned planting to in_ground
-  if (activityType === "seeding" && plantingRows.length > 0) {
+  // If seeding or transplanting, advance planned planting to in_ground
+  if (
+    (activityType === "seeding" || activityType === "transplanting") &&
+    plantingRows.length > 0
+  ) {
     if (plantingRows[0].status === "planned") {
       await db
         .update(schema.cropPlantings)

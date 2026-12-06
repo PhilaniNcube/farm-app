@@ -47,15 +47,60 @@ export const plantingStatusLabels: Record<string, string> = {
   destroyed: "Lost",
 };
 
+export const CROP_ACTIVITY_TYPES = [
+  "land_clearing",
+  "tillage",
+  "soil_amendment",
+  "ridging",
+  "mulching",
+  "seeding",
+  "transplanting",
+  "replanting",
+  "fertilization",
+  "chemical_spray",
+  "irrigation",
+  "weeding",
+  "thinning",
+  "pruning",
+  "trellising",
+  "scouting",
+  "sampling",
+  "harvest",
+  "mowing",
+  "baling",
+  "slashing",
+  "residue_management",
+  "field_maintenance",
+  "other",
+] as const;
+
+export type CropActivityType = (typeof CROP_ACTIVITY_TYPES)[number];
+
 export const activityTypeLabels: Record<string, string> = {
+  land_clearing: "Land clearing",
   tillage: "Tillage",
+  soil_amendment: "Liming / Soil conditioning",
+  ridging: "Ridging / Earthing up",
+  mulching: "Mulching",
   seeding: "Planting seed",
+  transplanting: "Transplanting",
+  replanting: "Replanting / Gap filling",
   fertilization: "Fertilizer",
   chemical_spray: "Spray",
   irrigation: "Irrigation",
+  weeding: "Weeding",
+  thinning: "Thinning",
+  pruning: "Pruning / Trimming",
+  trellising: "Trellising / Staking",
   scouting: "Field check",
+  sampling: "Soil / Leaf sampling",
   harvest: "Harvest",
+  mowing: "Mowing / Cutting",
+  baling: "Baling",
   slashing: "Slashing",
+  residue_management: "Residue management",
+  field_maintenance: "Field maintenance",
+  other: "Other",
 };
 
 export const treatmentTypeLabels: Record<string, string> = {

@@ -31,10 +31,13 @@ import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { activityTypeLabels, type CropActivityType } from "@/lib/labels";
 import { DialogFooter } from "@/components/ui/dialog";
 import {
   Field,
@@ -72,6 +75,61 @@ export interface InventoryBatchOption {
     unitOfMeasure: string;
   } | undefined;
 }
+
+const FUEL_TRACKED_ACTIVITIES = new Set<CropActivityType>([
+  "land_clearing",
+  "tillage",
+  "ridging",
+  "weeding",
+  "mowing",
+  "baling",
+  "slashing",
+  "residue_management",
+]);
+
+const ACTIVITY_TYPE_GROUPS: {
+  label: string;
+  items: CropActivityType[];
+}[] = [
+  {
+    label: "Land prep & soil",
+    items: [
+      "land_clearing",
+      "tillage",
+      "soil_amendment",
+      "ridging",
+      "mulching",
+    ],
+  },
+  {
+    label: "Planting & establishment",
+    items: ["seeding", "transplanting", "replanting"],
+  },
+  {
+    label: "Crop care & inputs",
+    items: [
+      "chemical_spray",
+      "fertilization",
+      "irrigation",
+      "weeding",
+      "thinning",
+      "pruning",
+      "trellising",
+    ],
+  },
+  {
+    label: "Inspection & testing",
+    items: ["scouting", "sampling"],
+  },
+  {
+    label: "Harvest, forage & post-harvest",
+    items: ["harvest", "mowing", "baling", "slashing", "residue_management"],
+  },
+  {
+    label: "Maintenance & other",
+    items: ["field_maintenance", "other"],
+  },
+];
 
 interface CropActivityFormProps {
   plantings: CropPlantingOption[];
@@ -166,14 +224,17 @@ export function CropActivityForm({
       case "chemical_spray":
         return allBatches.filter((b) => b.item?.category === "chemical_crop");
       case "fertilization":
+      case "soil_amendment":
         return allBatches.filter((b) => b.item?.category === "fertilizer");
       case "seeding":
+      case "replanting":
         return allBatches.filter((b) => b.item?.category === "seed");
-      case "tillage":
-      case "slashing":
       case "harvest":
         return allBatches.filter((b) => b.item?.category === "fuel");
       default:
+        if (FUEL_TRACKED_ACTIVITIES.has(selectedActivityType)) {
+          return allBatches.filter((b) => b.item?.category === "fuel");
+        }
         return allBatches;
     }
   }, [allBatches, selectedActivityType, showAllBatches]);
@@ -401,6 +462,8 @@ export function CropActivityForm({
                   onValueChange={(val) => {
                     field.onChange(val);
                     setManualQuantityOverride(false);
+                    form.setValue("inventoryBatchId", "none");
+                    form.setValue("appliedQuantity", "");
                   }}
                   name={field.name}
                 >
@@ -411,30 +474,16 @@ export function CropActivityForm({
                     <SelectValue placeholder="Choose the type of work" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="chemical_spray">
-                      Spray
-                    </SelectItem>
-                    <SelectItem value="fertilization">
-                      Fertilizer
-                    </SelectItem>
-                    <SelectItem value="seeding">
-                      Planting seed
-                    </SelectItem>
-                    <SelectItem value="harvest">
-                      Harvest
-                    </SelectItem>
-                    <SelectItem value="irrigation">
-                      Irrigation
-                    </SelectItem>
-                    <SelectItem value="tillage">
-                      Tillage
-                    </SelectItem>
-                    <SelectItem value="scouting">
-                      Field check
-                    </SelectItem>
-                    <SelectItem value="slashing">
-                      Slashing
-                    </SelectItem>
+                    {ACTIVITY_TYPE_GROUPS.map((group) => (
+                      <SelectGroup key={group.label}>
+                        <SelectLabel>{group.label}</SelectLabel>
+                        {group.items.map((value) => (
+                          <SelectItem key={value} value={value}>
+                            {activityTypeLabels[value]}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ))}
                   </SelectContent>
                 </Select>
                 {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
@@ -674,13 +723,16 @@ export function CropActivityForm({
           </FieldSet>
         )}
 
-        {/* 4. DYNAMIC SECTION: FERTILIZATION */}
-        {selectedActivityType === "fertilization" && (
+        {/* 4. DYNAMIC SECTION: FERTILIZATION / SOIL CONDITIONING */}
+        {(selectedActivityType === "fertilization" ||
+          selectedActivityType === "soil_amendment") && (
           <FieldSet className=" border border-neutral-200 bg-neutral-50/40 p-3.5 space-y-3">
             <div className="flex items-center justify-between">
               <FieldLegend variant="label" className="text-neutral-950 mb-0 flex items-center gap-1.5 font-semibold text-xs">
                 <Sprout className="h-4 w-4 text-neutral-700" />
-                Fertilizer used
+                {selectedActivityType === "soil_amendment"
+                  ? "Liming / soil conditioner used"
+                  : "Fertilizer used"}
               </FieldLegend>
               <button
                 type="button"
@@ -698,7 +750,9 @@ export function CropActivityForm({
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel htmlFor="fert-inventoryBatchId">
-                    Fertilizer from stock
+                    {selectedActivityType === "soil_amendment"
+                      ? "Product from stock"
+                      : "Fertilizer from stock"}
                   </FieldLabel>
                   <Select
                     value={field.value}
@@ -706,10 +760,20 @@ export function CropActivityForm({
                     name={field.name}
                   >
                     <SelectTrigger id="fert-inventoryBatchId" aria-invalid={fieldState.invalid}>
-                      <SelectValue placeholder="Choose a fertilizer" />
+                      <SelectValue
+                        placeholder={
+                          selectedActivityType === "soil_amendment"
+                            ? "Choose a product"
+                            : "Choose a fertilizer"
+                        }
+                      />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">Fertilizer not in stock</SelectItem>
+                      <SelectItem value="none">
+                        {selectedActivityType === "soil_amendment"
+                          ? "Product not in stock"
+                          : "Fertilizer not in stock"}
+                      </SelectItem>
                       {relevantBatches.map((b) => (
                         <SelectItem key={b.id} value={b.id}>
                           {b.item?.name} • Batch: {b.batchNumber || "N/A"} ({b.quantityOnHand}{" "}
@@ -820,8 +884,9 @@ export function CropActivityForm({
           </FieldSet>
         )}
 
-        {/* 5. DYNAMIC SECTION: SEEDING / PLANTING */}
-        {selectedActivityType === "seeding" && (
+        {/* 5. DYNAMIC SECTION: SEEDING / REPLANTING */}
+        {(selectedActivityType === "seeding" ||
+          selectedActivityType === "replanting") && (
           <FieldSet className=" border border-neutral-200 bg-neutral-50/40 p-3.5 space-y-3">
             <div className="flex items-center justify-between">
               <FieldLegend variant="label" className="text-neutral-950 mb-0 flex items-center gap-1.5 font-semibold text-xs">
@@ -963,13 +1028,21 @@ export function CropActivityForm({
               )}
             </div>
 
-            {currentPlanting?.plantingStatus === "planned" && (
-              <p className="text-xs text-neutral-900 bg-neutral-100/60 p-2 ">
-                ℹ️ Recording planting seed changes this planting from <strong>Planned</strong> to <strong>Growing</strong>, using today's date.
-              </p>
-            )}
+            {selectedActivityType === "seeding" &&
+              currentPlanting?.plantingStatus === "planned" && (
+                <p className="text-xs text-neutral-900 bg-neutral-100/60 p-2 ">
+                  ℹ️ Recording planting seed changes this planting from <strong>Planned</strong> to <strong>Growing</strong>, using today's date.
+                </p>
+              )}
           </FieldSet>
         )}
+
+        {selectedActivityType === "transplanting" &&
+          currentPlanting?.plantingStatus === "planned" && (
+            <p className="text-xs text-neutral-900 bg-neutral-100/60 p-2">
+              ℹ️ Recording transplanting changes this planting from <strong>Planned</strong> to <strong>Growing</strong>, using today&apos;s date.
+            </p>
+          )}
 
         {/* 6. DYNAMIC SECTION: HARVEST */}
         {selectedActivityType === "harvest" && (
@@ -1062,8 +1135,8 @@ export function CropActivityForm({
           </FieldSet>
         )}
 
-        {/* 7. DYNAMIC SECTION: TILLAGE / SLASHING FUEL TRACKING */}
-        {(selectedActivityType === "tillage" || selectedActivityType === "slashing") && (
+        {/* 7. DYNAMIC SECTION: MECHANIZED / FUEL TRACKING */}
+        {FUEL_TRACKED_ACTIVITIES.has(selectedActivityType) && (
           <FieldSet className=" border border-neutral-200 bg-neutral-50/60 p-3 space-y-2">
             <FieldLegend variant="label" className="text-neutral-900 mb-0 flex items-center gap-1.5 font-semibold text-xs">
               <Tractor className="h-4 w-4 text-neutral-700" />

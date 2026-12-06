@@ -222,8 +222,11 @@ CREATE TABLE IF NOT EXISTS crop_activities (
     farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
     planting_id TEXT NOT NULL REFERENCES crop_plantings(id) ON DELETE CASCADE,
     activity_type TEXT NOT NULL CHECK (activity_type IN (
-        'tillage', 'seeding', 'fertilization', 'chemical_spray', 
-        'irrigation', 'scouting', 'harvest', 'slashing'
+        'land_clearing', 'tillage', 'soil_amendment', 'ridging', 'mulching',
+        'seeding', 'transplanting', 'replanting', 'fertilization',
+        'chemical_spray', 'irrigation', 'weeding', 'thinning', 'pruning',
+        'trellising', 'scouting', 'sampling', 'harvest', 'mowing', 'baling',
+        'slashing', 'residue_management', 'field_maintenance', 'other'
     )),
     executed_by_user_id TEXT REFERENCES user(id),
     supervisor_worker_id TEXT REFERENCES farm_workers(id),
