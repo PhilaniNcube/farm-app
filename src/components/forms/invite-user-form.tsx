@@ -19,6 +19,9 @@ interface InviteState {
   status: "idle" | "success" | "error";
   message?: string;
   inviteId?: string;
+  emailSent?: boolean;
+  emailProvider?: "resend" | "console-fallback";
+  emailWarning?: string;
 }
 
 const initialInviteState: InviteState = {
@@ -43,6 +46,9 @@ export function InviteUserForm({ onSuccess }: { onSuccess?: () => void }) {
         status: "success",
         message: res.message,
         inviteId: res.inviteId,
+        emailSent: res.emailSent,
+        emailProvider: res.emailProvider,
+        emailWarning: res.emailWarning,
       };
     } catch (err: unknown) {
       return {
@@ -77,11 +83,26 @@ export function InviteUserForm({ onSuccess }: { onSuccess?: () => void }) {
         <div className="space-y-3 border border-line-strong bg-surface p-3.5 text-xs text-ink-strong">
           <p className="flex items-center gap-2 text-sm font-semibold">
             <CheckCircle2 className="h-4 w-4" />
-            Invitation created
+            {state.emailSent
+              ? "Invitation created and emailed"
+              : "Invitation created"}
           </p>
           <p className="leading-relaxed text-ink">
-            Send this link to them by email, WhatsApp or SMS.
+            {state.emailSent
+              ? `${state.message} You can also share this link directly by WhatsApp or SMS.`
+              : state.emailProvider === "console-fallback"
+              ? "Email sending is not configured yet (RESEND_API_KEY is unset), so the email was logged to the server console. Share this link directly with them:"
+              : "Share this link with them by email, WhatsApp or SMS."}
           </p>
+          {state.emailWarning && (
+            <div className="flex items-start gap-2 border border-ink-strong bg-paper p-2.5 text-xs text-ink-strong">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                The invitation was saved, but the email could not be delivered:{" "}
+                {state.emailWarning}
+              </span>
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5 border border-control bg-paper p-1.5">
             <input

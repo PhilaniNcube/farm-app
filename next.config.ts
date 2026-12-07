@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  serverExternalPackages: ["@react-email/render"],
   experimental: {
     agentUpgrade: "security",
     // Receipts and invoices normally upload straight from the browser to R2. This

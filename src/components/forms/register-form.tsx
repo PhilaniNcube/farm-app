@@ -51,6 +51,7 @@ export function RegisterForm() {
         name: values.name,
         email: values.email,
         password: values.password,
+        callbackURL: "/dashboard",
       });
 
       if (res.error) {

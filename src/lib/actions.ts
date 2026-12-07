@@ -14,10 +14,13 @@ import {
 import { uploadFarmObject, confirmR2Upload } from "./r2";
 import { MAX_SERVER_UPLOAD_BYTES, formatBytes } from "./document-upload";
 import { getRolePermissions } from "./permissions";
+import { getAppUrl, sendFarmInvitationEmail } from "./email";
 import {
   CROP_ACTIVITY_TYPES,
   LIVESTOCK_SPECIES,
   PURCHASE_STOCK_CATEGORIES,
+  plainLabel,
+  roleLabels,
   type CropActivityType,
   type LivestockSpecies,
   type PurchaseStockCategory,
@@ -335,10 +338,92 @@ export async function inviteSystemUserAction(formData: FormData) {
   revalidatePath("/identity");
   revalidatePath("/");
 
+  const inviteUrl = `${getAppUrl()}/invite/${inviteId}`;
+  const emailResult = await sendFarmInvitationEmail({
+    to: email,
+    farmName: farm.name,
+    inviterName: user.name || user.email || "A teammate",
+    inviterEmail: user.email,
+    roleLabel: plainLabel(roleLabels, role),
+    inviteUrl,
+    expiresAt,
+  });
+
+  const emailSent = emailResult.ok && emailResult.provider === "resend";
+
   return {
-    status: "success",
-    message: `Invitation generated for ${email}.`,
+    status: "success" as const,
+    message: emailSent
+      ? `Invitation emailed to ${email}.`
+      : `Invitation created for ${email}.`,
     inviteId,
+    emailSent,
+    emailProvider: emailResult.provider,
+    emailWarning: emailResult.ok ? undefined : emailResult.error,
+  };
+}
+
+export async function resendInvitationEmailAction(invitationId: string) {
+  const { farm, user } = await getActiveTenantContext();
+
+  const [invite] = await db
+    .select()
+    .from(schema.invitation)
+    .where(
+      and(
+        eq(schema.invitation.id, invitationId),
+        eq(schema.invitation.organizationId, farm.id),
+        eq(schema.invitation.status, "pending")
+      )
+    );
+
+  if (!invite) {
+    return {
+      status: "error" as const,
+      message: "Pending invitation not found for this farm.",
+    };
+  }
+
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  await db
+    .update(schema.invitation)
+    .set({
+      expiresAt,
+      inviterId: user.id,
+    })
+    .where(eq(schema.invitation.id, invite.id));
+
+  const inviteUrl = `${getAppUrl()}/invite/${invite.id}`;
+  const emailResult = await sendFarmInvitationEmail({
+    to: invite.email,
+    farmName: farm.name,
+    inviterName: user.name || user.email || "A teammate",
+    inviterEmail: user.email,
+    roleLabel: plainLabel(roleLabels, invite.role),
+    inviteUrl,
+    expiresAt,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/identity`);
+  revalidatePath("/identity");
+  revalidatePath("/");
+
+  if (!emailResult.ok) {
+    return {
+      status: "error" as const,
+      message: emailResult.error,
+      emailProvider: emailResult.provider,
+    };
+  }
+
+  return {
+    status: "success" as const,
+    message:
+      emailResult.provider === "resend"
+        ? `Invitation email resent to ${invite.email}.`
+        : `Invitation email logged locally for ${invite.email}.`,
+    emailProvider: emailResult.provider,
   };
 }
 

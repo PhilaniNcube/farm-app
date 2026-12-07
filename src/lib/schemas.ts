@@ -50,6 +50,40 @@ export const RegisterSchema = v.object({
 });
 export type RegisterFormValues = v.InferOutput<typeof RegisterSchema>;
 
+export const ForgotPasswordSchema = v.object({
+  email: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Email address is required."),
+    v.email("Please enter a valid email address.")
+  ),
+});
+export type ForgotPasswordFormValues = v.InferOutput<
+  typeof ForgotPasswordSchema
+>;
+
+export const ResetPasswordSchema = v.pipe(
+  v.object({
+    password: v.pipe(
+      v.string(),
+      v.nonEmpty("New password is required."),
+      v.minLength(8, "Password must be at least 8 characters.")
+    ),
+    confirmPassword: v.pipe(
+      v.string(),
+      v.nonEmpty("Please confirm your new password.")
+    ),
+  }),
+  v.forward(
+    v.check(
+      (val) => val.password === val.confirmPassword,
+      "Passwords do not match."
+    ),
+    ["confirmPassword"]
+  )
+);
+export type ResetPasswordFormValues = v.InferOutput<typeof ResetPasswordSchema>;
+
 // 2. Multi-Tenant Farm Property Schema
 export const NewFarmSchema = v.object({
   name: v.pipe(

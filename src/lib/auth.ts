@@ -3,6 +3,13 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization } from "better-auth/plugins";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
+import {
+  getAppUrl,
+  sendFarmInvitationEmail,
+  sendNewAccountEmail,
+  sendResetPasswordEmail,
+} from "@/lib/email";
+import { plainLabel, roleLabels } from "@/lib/labels";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -19,6 +26,26 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
+    // Keep requireEmailVerification false so sign-up creates an immediate session
+    // required by registerInitialFarmAction and acceptInvitationAction.
+    async sendResetPassword({ user, url }) {
+      await sendResetPasswordEmail({
+        to: user.email,
+        name: user.name,
+        resetUrl: url,
+      });
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    autoSignInAfterVerification: true,
+    async sendVerificationEmail({ user, url }) {
+      await sendNewAccountEmail({
+        to: user.email,
+        name: user.name,
+        verificationUrl: url,
+      });
+    },
   },
   user: {
     additionalFields: {
@@ -30,6 +57,24 @@ export const auth = betterAuth({
   },
   plugins: [
     organization({
+      async sendInvitationEmail(data) {
+        const inviterName =
+          data.inviter.user.name || data.inviter.user.email || "A teammate";
+        const expiresAt =
+          data.invitation.expiresAt instanceof Date
+            ? data.invitation.expiresAt.toISOString()
+            : String(data.invitation.expiresAt);
+
+        await sendFarmInvitationEmail({
+          to: data.email,
+          farmName: data.organization.name,
+          inviterName,
+          inviterEmail: data.inviter.user.email,
+          roleLabel: plainLabel(roleLabels, data.role),
+          inviteUrl: `${getAppUrl()}/invite/${data.id}`,
+          expiresAt,
+        });
+      },
       schema: {
         organization: {
           additionalFields: {

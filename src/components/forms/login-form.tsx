@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useForm, Controller } from "react-hook-form";
 import { valibotResolver } from "@hookform/resolvers/valibot";
 import { Mail, Lock, ArrowRight, AlertCircle } from "lucide-react";
@@ -112,13 +113,21 @@ export function LoginForm() {
           control={form.control}
           render={({ field, fieldState }) => (
             <Field data-invalid={fieldState.invalid}>
-              <FieldLabel
-                htmlFor="login-password"
-                className="flex items-center gap-1.5"
-              >
-                <Lock className="h-3.5 w-3.5 text-muted" />
-                Password
-              </FieldLabel>
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel
+                  htmlFor="login-password"
+                  className="flex items-center gap-1.5"
+                >
+                  <Lock className="h-3.5 w-3.5 text-muted" />
+                  Password
+                </FieldLabel>
+                <Link
+                  href="/forgot-password"
+                  className="text-xs text-muted underline underline-offset-4 transition-colors hover:text-ink-strong"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <Input
                 {...field}
                 id="login-password"

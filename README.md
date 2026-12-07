@@ -49,6 +49,21 @@ Direct browser → R2 uploads need a CORS rule on the bucket. Without it the bro
 
 Replace the production origin with your deployed URL. `PUT` covers the current direct upload; `POST` is there so switching to presigned POST uploads (hard `content-length-range` limits, multipart) works without editing the bucket policy again. Limits: 25 MB per file for direct uploads, 9 MB for the server fallback, and PDF/JPG/PNG/WEBP/HEIC/HEIF only.
 
+---
+
+## Resend & React Email
+
+Authentication emails (team invitations, password resets, and new-account verification/welcome emails) are built with **React Email** (`src/emails/`) and delivered via **Resend** (`src/lib/email.ts`).
+
+- `RESEND_API_KEY`: Your Resend API key. When omitted in local development, emails are logged to the server console so sign-up, password reset, and invite flows continue working out of the box.
+- `RESEND_FROM_EMAIL`: Verified sender address in Resend (defaults to `AgriPulse <onboarding@resend.dev>` for sandbox testing).
+- `RESEND_REPLY_TO`: Optional reply-to address for outgoing authentication and notification emails.
+
+Preview and iterate on templates locally with:
+
+```bash
+pnpm run email:dev
+```
 
 ---
 

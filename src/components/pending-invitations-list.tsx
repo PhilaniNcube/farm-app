@@ -1,8 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Copy, Check, Trash2 } from "lucide-react";
-import { cancelInvitationAction } from "@/lib/actions";
+import { Copy, Check, Mail, Trash2 } from "lucide-react";
+import {
+  cancelInvitationAction,
+  resendInvitationEmailAction,
+} from "@/lib/actions";
 import { Button } from "@/components/ui/button";
 import { plainLabel, roleLabels } from "@/lib/labels";
 
@@ -26,6 +29,10 @@ export function PendingInvitationsList({
 }) {
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [cancelingId, setCancelingId] = React.useState<string | null>(null);
+  const [resendingId, setResendingId] = React.useState<string | null>(null);
+  const [resendFeedback, setResendFeedback] = React.useState<
+    Record<string, { status: "success" | "error"; label: string }>
+  >({});
   const [isPending, startTransition] = React.useTransition();
 
   const pendingInvites = invitations.filter((inv) => inv.status === "pending");
@@ -53,6 +60,43 @@ export function PendingInvitationsList({
     });
   }
 
+  function handleResend(id: string) {
+    setResendingId(id);
+    startTransition(async () => {
+      try {
+        const res = await resendInvitationEmailAction(id);
+        if (res.status === "error") {
+          setResendFeedback((prev) => ({
+            ...prev,
+            [id]: { status: "error", label: res.message },
+          }));
+        } else {
+          setResendFeedback((prev) => ({
+            ...prev,
+            [id]: {
+              status: "success",
+              label:
+                res.emailProvider === "console-fallback"
+                  ? "Logged locally"
+                  : "Email sent",
+            },
+          }));
+        }
+      } catch (err: unknown) {
+        setResendFeedback((prev) => ({
+          ...prev,
+          [id]: {
+            status: "error",
+            label:
+              err instanceof Error ? err.message : "Could not resend email.",
+          },
+        }));
+      } finally {
+        setResendingId(null);
+      }
+    });
+  }
+
   return (
     <div className="space-y-3 border border-line-strong bg-surface p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -68,6 +112,8 @@ export function PendingInvitationsList({
         {pendingInvites.map((inv) => {
           const isCopied = copiedId === inv.id;
           const isCanceling = cancelingId === inv.id && isPending;
+          const isResending = resendingId === inv.id && isPending;
+          const feedback = resendFeedback[inv.id];
           const formattedDate = new Date(inv.createdAt).toLocaleDateString(
             undefined,
             { month: "short", day: "numeric", year: "numeric" }
@@ -86,9 +132,33 @@ export function PendingInvitationsList({
                   {plainLabel(roleLabels, inv.role)} · Invited {formattedDate}
                   {inv.inviter?.name ? ` by ${inv.inviter.name}` : ""}
                 </p>
+                {feedback?.status === "error" && (
+                  <p className="text-xs text-ink-strong">{feedback.label}</p>
+                )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex flex-wrap shrink-0 items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isResending || isCanceling}
+                  onClick={() => handleResend(inv.id)}
+                  className="h-7 text-xs"
+                >
+                  {feedback?.status === "success" ? (
+                    <>
+                      <Check className="h-3 w-3" />
+                      {feedback.label}
+                    </>
+                  ) : (
+                    <>
+                      <Mail className="h-3 w-3" />
+                      {isResending ? "Sending..." : "Resend email"}
+                    </>
+                  )}
+                </Button>
+
                 <Button
                   type="button"
                   variant="outline"

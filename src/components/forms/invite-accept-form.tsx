@@ -109,6 +109,7 @@ export function InviteAcceptForm({
         name: registerName.trim(),
         email: invitation.email,
         password: registerPassword,
+        callbackURL: `/dashboard/${farm.id}`,
       });
 
       if (signUpRes.error) {
