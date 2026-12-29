@@ -17,6 +17,7 @@ export type LivestockGroupRow = InferSelectModel<typeof schema.livestockGroups>;
 export type LaborAllocationRow = InferSelectModel<typeof schema.laborAllocationLogs>;
 export type MachineryUsageRow = InferSelectModel<typeof schema.machineryUsageLogs>;
 export type FarmMachineryRow = InferSelectModel<typeof schema.farmMachinery>;
+export type FarmExpenseRow = InferSelectModel<typeof schema.farmExpenses>;
 
 export interface EnterpriseSummary {
   unitKey: string; // "crop:<commonNameLower>" | "animal:<species>" | "overhead"
@@ -90,6 +91,7 @@ export interface ComputeFarmFinancesInput {
   laborAllocationLogs: LaborAllocationRow[];
   machineryUsageLogs: MachineryUsageRow[];
   farmMachinery: FarmMachineryRow[];
+  farmExpenses?: FarmExpenseRow[];
 }
 
 function round2(value: number): number {
@@ -264,7 +266,8 @@ export function computeFarmFinances(
 
   function formatTargetLabel(
     cropPlantingId: string | null | undefined,
-    livestockGroupId: string | null | undefined
+    livestockGroupId: string | null | undefined,
+    landParcelId?: string | null | undefined
   ): string | null {
     if (cropPlantingId) {
       const p = plantingById.get(cropPlantingId);
@@ -278,6 +281,12 @@ export function computeFarmFinances(
       const l = livestockById.get(livestockGroupId);
       if (l) {
         return `${l.identifier} (${speciesLabels[l.species] || l.species})`;
+      }
+    }
+    if (landParcelId) {
+      const parcel = parcelById.get(landParcelId);
+      if (parcel) {
+        return `${parcel.name}${parcel.code ? ` (${parcel.code})` : ""}`;
       }
     }
     return null;
@@ -475,6 +484,49 @@ export function computeFarmFinances(
       linkedTarget: formatTargetLabel(log.cropPlantingId, log.livestockGroupId),
       cropPlantingId: log.cropPlantingId || null,
       livestockGroupId: log.livestockGroupId || null,
+      amountNet,
+    });
+  }
+
+  // 6. General farm expenses (casual labor, land clearing, contractor jobs, overhead)
+  for (const exp of input.farmExpenses ?? []) {
+    if (exp.status === "cancelled") continue;
+    const amountNet = round2(exp.amountNet || 0);
+    if (amountNet <= 0) continue;
+
+    const bucket = resolveBucket({
+      cropPlantingId: exp.cropPlantingId,
+      cropCatalogId: exp.cropCatalogId,
+      livestockGroupId: exp.livestockGroupId,
+      livestockSpecies: exp.livestockSpecies,
+    });
+    if (
+      exp.category === "seasonal_labor" ||
+      exp.category === "permanent_labor"
+    ) {
+      bucket.laborMachineryNet = round2(bucket.laborMachineryNet + amountNet);
+    } else {
+      bucket.directExpensesNet = round2(bucket.directExpensesNet + amountNet);
+    }
+    bucket.expenseCount += 1;
+
+    ledgerEntries.push({
+      id: `exp_${exp.id}`,
+      date: exp.expenseDate,
+      entryType: "expense",
+      category: exp.category,
+      unitKey: bucket.unitKey,
+      unitName: bucket.name,
+      unitType: bucket.unitType,
+      counterparty: exp.payeeName,
+      description: exp.description,
+      linkedTarget: formatTargetLabel(
+        exp.cropPlantingId,
+        exp.livestockGroupId,
+        exp.landParcelId
+      ),
+      cropPlantingId: exp.cropPlantingId || null,
+      livestockGroupId: exp.livestockGroupId || null,
       amountNet,
     });
   }

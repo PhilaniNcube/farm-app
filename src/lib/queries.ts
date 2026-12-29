@@ -36,6 +36,7 @@ export async function getCachedFarmOverview(farmId: string) {
     laborLogs,
     machineryLogs,
     machinery,
+    farmExpenses,
   ] = await Promise.all([
     db.select().from(schema.organization).where(eq(schema.organization.id, farmId)),
     db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
@@ -55,6 +56,7 @@ export async function getCachedFarmOverview(farmId: string) {
     db.select().from(schema.laborAllocationLogs).where(eq(schema.laborAllocationLogs.farmId, farmId)),
     db.select().from(schema.machineryUsageLogs).where(eq(schema.machineryUsageLogs.farmId, farmId)),
     db.select().from(schema.farmMachinery).where(eq(schema.farmMachinery.farmId, farmId)),
+    db.select().from(schema.farmExpenses).where(eq(schema.farmExpenses.farmId, farmId)),
   ]);
 
   const saleIds = sales.map((s) => s.id);
@@ -84,6 +86,7 @@ export async function getCachedFarmOverview(farmId: string) {
     laborAllocationLogs: laborLogs,
     machineryUsageLogs: machineryLogs,
     farmMachinery: machinery,
+    farmExpenses,
   });
 
   const totalHectares = parcels.reduce((acc, p) => acc + (p.areaHectares || 0), 0);
@@ -211,6 +214,7 @@ export async function getCachedCropsAndPlantings(farmId: string) {
     laborLogs,
     machineryLogs,
     farmMachinery,
+    farmExpenses,
   ] = await Promise.all([
     db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
     db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
@@ -231,6 +235,7 @@ export async function getCachedCropsAndPlantings(farmId: string) {
     db.select().from(schema.laborAllocationLogs).where(eq(schema.laborAllocationLogs.farmId, farmId)),
     db.select().from(schema.machineryUsageLogs).where(eq(schema.machineryUsageLogs.farmId, farmId)),
     db.select().from(schema.farmMachinery).where(eq(schema.farmMachinery.farmId, farmId)),
+    db.select().from(schema.farmExpenses).where(eq(schema.farmExpenses.farmId, farmId)),
   ]);
 
   const purchaseIds = purchases.map((p) => p.id);
@@ -307,6 +312,13 @@ export async function getCachedCropsAndPlantings(farmId: string) {
     expensesByPlanting.set(
       log.cropPlantingId,
       (expensesByPlanting.get(log.cropPlantingId) || 0) + amount
+    );
+  }
+  for (const exp of farmExpenses) {
+    if (!exp.cropPlantingId || exp.status === "cancelled") continue;
+    expensesByPlanting.set(
+      exp.cropPlantingId,
+      (expensesByPlanting.get(exp.cropPlantingId) || 0) + (exp.amountNet || 0)
     );
   }
 
@@ -387,6 +399,7 @@ export async function getCachedLivestockSystem(farmId: string) {
     laborLogs,
     machineryLogs,
     farmMachinery,
+    farmExpenses,
   ] = await Promise.all([
     db.select().from(schema.livestockGroups).where(eq(schema.livestockGroups.farmId, farmId)),
     db
@@ -415,6 +428,7 @@ export async function getCachedLivestockSystem(farmId: string) {
     db.select().from(schema.laborAllocationLogs).where(eq(schema.laborAllocationLogs.farmId, farmId)),
     db.select().from(schema.machineryUsageLogs).where(eq(schema.machineryUsageLogs.farmId, farmId)),
     db.select().from(schema.farmMachinery).where(eq(schema.farmMachinery.farmId, farmId)),
+    db.select().from(schema.farmExpenses).where(eq(schema.farmExpenses.farmId, farmId)),
   ]);
 
   const purchaseIds = purchases.map((p) => p.id);
@@ -488,6 +502,13 @@ export async function getCachedLivestockSystem(farmId: string) {
     expensesByGroup.set(
       log.livestockGroupId,
       (expensesByGroup.get(log.livestockGroupId) || 0) + amount
+    );
+  }
+  for (const exp of farmExpenses) {
+    if (!exp.livestockGroupId || exp.status === "cancelled") continue;
+    expensesByGroup.set(
+      exp.livestockGroupId,
+      (expensesByGroup.get(exp.livestockGroupId) || 0) + (exp.amountNet || 0)
     );
   }
 
@@ -754,6 +775,8 @@ export async function getCachedFarmFinances(farmId: string) {
     laborAllocationLogs,
     machineryUsageLogs,
     farmMachinery,
+    farmExpenses,
+    farmWorkers,
   ] = await Promise.all([
     db
       .select()
@@ -776,6 +799,15 @@ export async function getCachedFarmFinances(farmId: string) {
     db.select().from(schema.laborAllocationLogs).where(eq(schema.laborAllocationLogs.farmId, farmId)),
     db.select().from(schema.machineryUsageLogs).where(eq(schema.machineryUsageLogs.farmId, farmId)),
     db.select().from(schema.farmMachinery).where(eq(schema.farmMachinery.farmId, farmId)),
+    db
+      .select()
+      .from(schema.farmExpenses)
+      .where(eq(schema.farmExpenses.farmId, farmId))
+      .orderBy(
+        desc(schema.farmExpenses.expenseDate),
+        desc(schema.farmExpenses.createdAt)
+      ),
+    db.select().from(schema.farmWorkers).where(eq(schema.farmWorkers.farmId, farmId)),
   ]);
 
   const saleIds = sales.map((s) => s.id);
@@ -806,6 +838,7 @@ export async function getCachedFarmFinances(farmId: string) {
     laborAllocationLogs,
     machineryUsageLogs,
     farmMachinery,
+    farmExpenses,
   });
 
   const { cropOptions, cropPlantingOptions, livestockOptions } =
@@ -819,6 +852,68 @@ export async function getCachedFarmFinances(farmId: string) {
   const cropById = new Map(cropCatalog.map((c) => [c.id, c]));
   const plantingOptById = new Map(cropPlantingOptions.map((p) => [p.id, p]));
   const livestockOptById = new Map(livestockOptions.map((l) => [l.id, l]));
+  const parcelById = new Map(landParcels.map((p) => [p.id, p]));
+  const workerById = new Map(farmWorkers.map((w) => [w.id, w]));
+
+  const enrichedExpenses = farmExpenses.map((exp) => {
+    const plantingOpt = exp.cropPlantingId
+      ? plantingOptById.get(exp.cropPlantingId)
+      : undefined;
+    const livestockOpt = exp.livestockGroupId
+      ? livestockOptById.get(exp.livestockGroupId)
+      : undefined;
+    const parcel = exp.landParcelId
+      ? parcelById.get(exp.landParcelId)
+      : undefined;
+    const worker = exp.workerId ? workerById.get(exp.workerId) : undefined;
+
+    const resolvedCropId =
+      exp.cropCatalogId || plantingOpt?.cropCatalogId || null;
+    const resolvedCrop = resolvedCropId
+      ? cropById.get(resolvedCropId)
+      : undefined;
+    const resolvedSpecies =
+      exp.livestockSpecies || livestockOpt?.species || null;
+
+    let unitLabel = "General farm overhead";
+    if (resolvedCrop) {
+      unitLabel = resolvedCrop.commonName;
+    } else if (resolvedSpecies) {
+      unitLabel = speciesLabels[resolvedSpecies] || resolvedSpecies;
+    }
+
+    const parcelLabel = parcel
+      ? `${parcel.name}${parcel.code ? ` (${parcel.code})` : ""}`
+      : null;
+
+    return {
+      ...exp,
+      unitLabel,
+      linkedTargetLabel:
+        plantingOpt?.label || livestockOpt?.label || parcelLabel || null,
+      parcelName: parcelLabel,
+      workerName: worker
+        ? [worker.firstName, worker.lastName].filter(Boolean).join(" ")
+        : null,
+    };
+  });
+
+  const workerOptions = farmWorkers
+    .filter((w) => w.isActive)
+    .map((w) => {
+      const name = [w.firstName, w.lastName].filter(Boolean).join(" ");
+      return {
+        id: w.id,
+        name,
+        workerType: w.workerType,
+        label: w.organizationName ? `${name} (${w.organizationName})` : name,
+      };
+    });
+
+  const parcelOptions = landParcels.map((p) => ({
+    id: p.id,
+    label: p.code ? `${p.name} (${p.code})` : p.name,
+  }));
 
   const enrichedSales = sales.map((s) => ({
     ...s,
@@ -858,6 +953,9 @@ export async function getCachedFarmFinances(farmId: string) {
   return {
     ...rollup,
     sales: enrichedSales,
+    expenses: enrichedExpenses,
+    workers: workerOptions,
+    parcels: parcelOptions,
     cropOptions,
     cropPlantings: cropPlantingOptions,
     livestockGroups: livestockOptions,
@@ -1202,6 +1300,7 @@ export async function getCachedCropPlantingDetail(
     farmMachinery,
     workers,
     users,
+    plantingExpenses,
   ] = await Promise.all([
     db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
     db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
@@ -1260,6 +1359,16 @@ export async function getCachedCropPlantingDetail(
     db.select().from(schema.farmMachinery).where(eq(schema.farmMachinery.farmId, farmId)),
     db.select().from(schema.farmWorkers).where(eq(schema.farmWorkers.farmId, farmId)),
     db.select().from(schema.user),
+    db
+      .select()
+      .from(schema.farmExpenses)
+      .where(
+        and(
+          eq(schema.farmExpenses.farmId, farmId),
+          eq(schema.farmExpenses.cropPlantingId, plantingId)
+        )
+      )
+      .orderBy(desc(schema.farmExpenses.expenseDate)),
   ]);
 
   const purchaseIds = purchases.map((p) => p.id);
@@ -1408,6 +1517,18 @@ export async function getCachedCropPlantingDetail(
     .filter((row): row is NonNullable<typeof row> => row !== null)
     .sort((a, b) => b.saleDate.localeCompare(a.saleDate));
 
+  const workerById = new Map(workers.map((w) => [w.id, w]));
+  const generalExpenses = plantingExpenses.map((exp) => {
+    const worker = exp.workerId ? workerById.get(exp.workerId) : undefined;
+    return {
+      ...exp,
+      workerName: worker
+        ? [worker.firstName, worker.lastName].filter(Boolean).join(" ")
+        : null,
+      isCancelled: exp.status === "cancelled",
+    };
+  });
+
   const incomeNet = roundCurrency(
     directIncome
       .filter((l) => !l.isCancelled)
@@ -1418,6 +1539,11 @@ export async function getCachedCropPlantingDetail(
       .filter((l) => !l.isCancelled)
       .reduce((acc, l) => acc + l.amountNet, 0)
   );
+  const generalExpensesNet = roundCurrency(
+    generalExpenses
+      .filter((e) => !e.isCancelled)
+      .reduce((acc, e) => acc + (e.amountNet || 0), 0)
+  );
   const appliedInventoryNet = roundCurrency(
     appliedStockExpenses.reduce((acc, l) => acc + l.amountNet, 0)
   );
@@ -1425,7 +1551,10 @@ export async function getCachedCropPlantingDetail(
     laborAndMachineryExpenses.reduce((acc, l) => acc + l.amountNet, 0)
   );
   const totalExpensesNet = roundCurrency(
-    directExpensesNet + appliedInventoryNet + laborMachineryNet
+    directExpensesNet +
+      generalExpensesNet +
+      appliedInventoryNet +
+      laborMachineryNet
   );
   const netMarginNet = roundCurrency(incomeNet - totalExpensesNet);
   const marginPercent =
@@ -1472,12 +1601,14 @@ export async function getCachedCropPlantingDetail(
     yields,
     totalHarvestedTons,
     directExpenses,
+    generalExpenses,
     appliedStockExpenses,
     laborAndMachineryExpenses,
     directIncome,
     summary: {
       incomeNet,
       directExpensesNet,
+      generalExpensesNet,
       appliedInventoryNet,
       laborMachineryNet,
       totalExpensesNet,
@@ -1543,6 +1674,7 @@ export async function getCachedLivestockGroupDetail(
     laborLogs,
     machineryLogs,
     farmMachinery,
+    groupExpenses,
   ] = await Promise.all([
     db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
     db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
@@ -1619,6 +1751,16 @@ export async function getCachedLivestockGroupDetail(
       )
       .orderBy(desc(schema.machineryUsageLogs.loggedDate)),
     db.select().from(schema.farmMachinery).where(eq(schema.farmMachinery.farmId, farmId)),
+    db
+      .select()
+      .from(schema.farmExpenses)
+      .where(
+        and(
+          eq(schema.farmExpenses.farmId, farmId),
+          eq(schema.farmExpenses.livestockGroupId, groupId)
+        )
+      )
+      .orderBy(desc(schema.farmExpenses.expenseDate)),
   ]);
 
   const purchaseIds = purchases.map((p) => p.id);
@@ -1778,6 +1920,18 @@ export async function getCachedLivestockGroupDetail(
     .filter((row): row is NonNullable<typeof row> => row !== null)
     .sort((a, b) => b.saleDate.localeCompare(a.saleDate));
 
+  const workerById = new Map(workers.map((w) => [w.id, w]));
+  const generalExpenses = groupExpenses.map((exp) => {
+    const worker = exp.workerId ? workerById.get(exp.workerId) : undefined;
+    return {
+      ...exp,
+      workerName: worker
+        ? [worker.firstName, worker.lastName].filter(Boolean).join(" ")
+        : null,
+      isCancelled: exp.status === "cancelled",
+    };
+  });
+
   const incomeNet = roundCurrency(
     directIncome
       .filter((l) => !l.isCancelled)
@@ -1788,6 +1942,11 @@ export async function getCachedLivestockGroupDetail(
       .filter((l) => !l.isCancelled)
       .reduce((acc, l) => acc + l.amountNet, 0)
   );
+  const generalExpensesNet = roundCurrency(
+    generalExpenses
+      .filter((e) => !e.isCancelled)
+      .reduce((acc, e) => acc + (e.amountNet || 0), 0)
+  );
   const appliedInventoryNet = roundCurrency(
     appliedStockExpenses.reduce((acc, l) => acc + l.amountNet, 0)
   );
@@ -1795,7 +1954,10 @@ export async function getCachedLivestockGroupDetail(
     laborAndMachineryExpenses.reduce((acc, l) => acc + l.amountNet, 0)
   );
   const totalExpensesNet = roundCurrency(
-    directExpensesNet + appliedInventoryNet + laborMachineryNet
+    directExpensesNet +
+      generalExpensesNet +
+      appliedInventoryNet +
+      laborMachineryNet
   );
   const netMarginNet = roundCurrency(incomeNet - totalExpensesNet);
   const marginPercent =
@@ -1842,12 +2004,14 @@ export async function getCachedLivestockGroupDetail(
     movements: enrichedMovements,
     yields,
     directExpenses,
+    generalExpenses,
     appliedStockExpenses,
     laborAndMachineryExpenses,
     directIncome,
     summary: {
       incomeNet,
       directExpensesNet,
+      generalExpensesNet,
       appliedInventoryNet,
       laborMachineryNet,
       totalExpensesNet,

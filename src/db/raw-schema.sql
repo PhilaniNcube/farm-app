@@ -473,6 +473,45 @@ CREATE INDEX IF NOT EXISTS idx_sale_lines_livestock ON sale_line_items(livestock
 CREATE INDEX IF NOT EXISTS idx_sale_lines_species ON sale_line_items(livestock_species);
 
 -- ============================================================================
+-- 7C. GENERAL FARM EXPENSES & AD-HOC COSTS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS farm_expenses (
+    id TEXT PRIMARY KEY,
+    farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+    expense_date TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN (
+        'seasonal_labor', 'land_clearing_prep', 'contractor_service',
+        'permanent_labor', 'repairs_maintenance', 'utilities_water_power',
+        'fuel_transport', 'rent_rates_insurance', 'admin_misc'
+    )),
+    description TEXT NOT NULL,
+    payee_name TEXT NOT NULL,
+    worker_id TEXT REFERENCES farm_workers(id) ON DELETE SET NULL,
+    amount_net REAL NOT NULL CHECK (amount_net > 0),
+    tax_rate REAL NOT NULL DEFAULT 0.0,
+    tax_amount REAL NOT NULL DEFAULT 0.0,
+    total_gross_amount REAL NOT NULL CHECK (total_gross_amount > 0),
+    payment_method TEXT,
+    status TEXT NOT NULL DEFAULT 'paid' CHECK (status IN ('draft', 'unpaid', 'paid', 'cancelled')),
+    reference_number TEXT,
+    notes TEXT,
+    land_parcel_id TEXT REFERENCES land_parcels(id) ON DELETE SET NULL,
+    crop_planting_id TEXT REFERENCES crop_plantings(id) ON DELETE SET NULL,
+    crop_catalog_id TEXT REFERENCES crop_catalog(id) ON DELETE SET NULL,
+    livestock_group_id TEXT REFERENCES livestock_groups(id) ON DELETE SET NULL,
+    livestock_species TEXT CHECK (livestock_species IS NULL OR livestock_species IN ('cattle', 'sheep', 'goat', 'pig', 'chicken', 'rabbit', 'fish')),
+    account_id TEXT NOT NULL REFERENCES chart_of_accounts(id) ON DELETE RESTRICT,
+    recorded_by TEXT NOT NULL REFERENCES user(id),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_farm_expenses_farm ON farm_expenses(farm_id, expense_date DESC);
+CREATE INDEX IF NOT EXISTS idx_farm_expenses_crop ON farm_expenses(crop_planting_id);
+CREATE INDEX IF NOT EXISTS idx_farm_expenses_livestock ON farm_expenses(livestock_group_id);
+CREATE INDEX IF NOT EXISTS idx_farm_expenses_parcel ON farm_expenses(land_parcel_id);
+
+-- ============================================================================
 -- 8. OVERHEAD ENGINE: MACHINERY & LABOR CREWS
 -- ============================================================================
 

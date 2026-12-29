@@ -1,5 +1,5 @@
 import * as v from "valibot";
-import { CROP_ACTIVITY_TYPES } from "./labels";
+import { CROP_ACTIVITY_TYPES, EXPENSE_CATEGORIES } from "./labels";
 
 export interface FormActionState {
   status: "idle" | "success" | "error";
@@ -807,3 +807,85 @@ export const DirectEntityIncomeSchema = v.pipe(
 export type DirectEntityIncomeFormValues = v.InferOutput<
   typeof DirectEntityIncomeSchema
 >;
+
+// 11. General Farm Expenses & Ad-Hoc Costs Schema
+export const RecordExpenseSchema = v.pipe(
+  v.object({
+    category: v.picklist(EXPENSE_CATEGORIES, "Choose an expense category."),
+    description: v.pipe(
+      v.string(),
+      v.trim(),
+      v.nonEmpty("Describe what this expense was for.")
+    ),
+    workerId: v.string(),
+    payeeName: v.pipe(
+      v.string(),
+      v.trim(),
+      v.nonEmpty("Enter who was paid.")
+    ),
+    expenseDate: v.pipe(
+      v.string(),
+      v.trim(),
+      v.nonEmpty("Expense date is required.")
+    ),
+    amountNet: v.pipe(
+      v.string(),
+      v.trim(),
+      v.nonEmpty("Amount is required."),
+      v.check(
+        (val) => !Number.isNaN(parseFloat(val)) && parseFloat(val) > 0,
+        "Amount must be greater than 0."
+      )
+    ),
+    taxRate: v.string(),
+    paymentMethod: v.pipe(
+      v.string(),
+      v.trim(),
+      v.nonEmpty("Payment method is required.")
+    ),
+    status: v.picklist(["paid", "unpaid", "draft"], "Choose a status."),
+    referenceNumber: v.pipe(v.string(), v.trim()),
+    notes: v.pipe(v.string(), v.trim()),
+    allocationScope: v.picklist(
+      ["farm_overhead", "land_parcel", "crop", "livestock"],
+      "Choose where to charge this cost."
+    ),
+    landParcelId: v.string(),
+    cropCatalogId: v.string(),
+    cropPlantingId: v.string(),
+    livestockSpecies: v.string(),
+    livestockGroupId: v.string(),
+  }),
+  v.forward(
+    v.check(
+      (val) =>
+        val.allocationScope !== "land_parcel" ||
+        (val.landParcelId.trim().length > 0 && val.landParcelId !== "none"),
+      "Choose a field or camp."
+    ),
+    ["landParcelId"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.allocationScope !== "crop" ||
+        (val.cropCatalogId.trim().length > 0 && val.cropCatalogId !== "none") ||
+        (val.cropPlantingId.trim().length > 0 && val.cropPlantingId !== "none"),
+      "Choose a crop or planting."
+    ),
+    ["cropCatalogId"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.allocationScope !== "livestock" ||
+        (val.livestockSpecies.trim().length > 0 &&
+          val.livestockSpecies !== "none") ||
+        (val.livestockGroupId.trim().length > 0 &&
+          val.livestockGroupId !== "none"),
+      "Choose an animal type or group."
+    ),
+    ["livestockSpecies"]
+  )
+);
+export type RecordExpenseFormValues = v.InferOutput<typeof RecordExpenseSchema>;

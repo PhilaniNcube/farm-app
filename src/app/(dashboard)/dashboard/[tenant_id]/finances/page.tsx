@@ -13,13 +13,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   AddSaleLineDialog,
+  DeleteExpenseButton,
   DeleteSaleLineButton,
+  ExpenseStatusSelector,
+  RecordExpenseDialog,
   RecordSaleDialog,
   SaleStatusSelector,
 } from "@/components/finance-dialogs";
 import { FinancesLedgerFilter } from "@/components/finances-ledger-filter";
 import { formatCurrency, formatDate, formatNumber, plural } from "@/lib/utils";
 import {
+  expenseCategoryLabels,
+  expenseStatusLabels,
   plainLabel,
   saleSourceTypeLabels,
   saleStatusLabels,
@@ -130,12 +135,12 @@ async function CachedFinancesContent({
             data.farmTotals.enterpriseExpensesNet,
             currency
           )}
-          detail="Direct purchases & applied stock"
+          detail="Direct purchases, expenses & applied stock"
         />
         <KpiTile
           label="General overhead (net)"
           value={formatCurrency(data.farmTotals.overheadExpensesNet, currency)}
-          detail="Shared farm expenses not tied to one crop or animal"
+          detail="General expenses, labor & shared farm costs"
         />
         <KpiTile
           label="Net margin (net)"
@@ -157,6 +162,14 @@ async function CachedFinancesContent({
           automatically from your Crops and Livestock records.
         </p>
         <div className="flex flex-wrap items-center gap-2">
+          <RecordExpenseDialog
+            currency={currency}
+            cropOptions={data.cropOptions}
+            cropPlantings={data.cropPlantings}
+            livestockGroups={data.livestockGroups}
+            workers={data.workers}
+            parcels={data.parcels}
+          />
           <RecordSaleDialog
             currency={currency}
             cropOptions={data.cropOptions}
@@ -169,6 +182,9 @@ async function CachedFinancesContent({
       <Tabs defaultValue="pnl">
         <TabsList>
           <TabsTrigger value="pnl">Profit &amp; Loss</TabsTrigger>
+          <TabsTrigger value="expenses">
+            Expenses &amp; general costs ({data.expenses.length})
+          </TabsTrigger>
           <TabsTrigger value="sales">
             Sales &amp; income ({data.sales.length})
           </TabsTrigger>
@@ -312,6 +328,174 @@ async function CachedFinancesContent({
             currency={currency}
             farmId={farm.id}
           />
+        </TabsContent>
+
+        <TabsContent value="expenses" className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-col gap-3 border-b border-line sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <CardTitle>General expenses &amp; ad-hoc costs</CardTitle>
+                <CardDescription>
+                  Seasonal workers, land clearing, contractor jobs, repairs,
+                  utilities and other costs recorded directly without creating a
+                  supplier purchase invoice.
+                </CardDescription>
+              </div>
+              <RecordExpenseDialog
+                currency={currency}
+                cropOptions={data.cropOptions}
+                cropPlantings={data.cropPlantings}
+                livestockGroups={data.livestockGroups}
+                workers={data.workers}
+                parcels={data.parcels}
+              />
+            </CardHeader>
+            <CardContent className="pt-5">
+              {data.expenses.length === 0 ? (
+                <div className="flex flex-col items-start gap-3 border border-dashed border-line-strong p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-ink-strong">
+                      No general expenses recorded yet.
+                    </p>
+                    <p className="text-xs leading-relaxed text-muted">
+                      Record seasonal workers, land clearing, contractor jobs,
+                      repairs and general costs directly here without creating a
+                      purchase.
+                    </p>
+                  </div>
+                  <RecordExpenseDialog
+                    currency={currency}
+                    cropOptions={data.cropOptions}
+                    cropPlantings={data.cropPlantings}
+                    livestockGroups={data.livestockGroups}
+                    workers={data.workers}
+                    parcels={data.parcels}
+                    buttonVariant="default"
+                    buttonLabel="Record first expense"
+                  />
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-line-strong text-xs font-medium text-muted">
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Date
+                        </th>
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Category &amp; description
+                        </th>
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Paid to
+                        </th>
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Allocated to
+                        </th>
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Status
+                        </th>
+                        <th scope="col" className="py-2 pe-4 text-end">
+                          Net amount
+                        </th>
+                        <th scope="col" className="py-2 text-end">
+                          <span className="sr-only">Remove</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.expenses.map((exp) => (
+                        <tr
+                          key={exp.id}
+                          className={`border-b border-line last:border-b-0 ${exp.status === "cancelled" ? "opacity-50" : ""}`}
+                        >
+                          <td className="whitespace-nowrap py-3 pe-4 text-xs text-muted">
+                            {formatDate(exp.expenseDate)}
+                          </td>
+                          <td className="py-3 pe-4">
+                            <span className="block text-xs text-muted">
+                              {plainLabel(expenseCategoryLabels, exp.category)}
+                              {exp.referenceNumber
+                                ? ` · ${exp.referenceNumber}`
+                                : ""}
+                            </span>
+                            <span className="font-medium text-ink-strong">
+                              {exp.description}
+                            </span>
+                            {exp.notes && (
+                              <span className="block text-xs text-muted">
+                                {exp.notes}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 pe-4 text-xs">
+                            <span className="font-medium text-ink-strong">
+                              {exp.payeeName}
+                            </span>
+                            <span className="block text-muted">
+                              {exp.paymentMethod || "Cash"}
+                              {exp.workerName &&
+                              exp.workerName !== exp.payeeName
+                                ? ` · Worker: ${exp.workerName}`
+                                : ""}
+                            </span>
+                          </td>
+                          <td className="py-3 pe-4 text-xs">
+                            <span className="font-medium text-ink-strong">
+                              {exp.unitLabel}
+                            </span>
+                            {exp.linkedTargetLabel &&
+                              (exp.cropPlantingId ? (
+                                <Link
+                                  href={`/dashboard/${farm.id}/crops/${exp.cropPlantingId}`}
+                                  className="block text-muted underline-offset-4 hover:text-ink-strong hover:underline"
+                                >
+                                  {exp.linkedTargetLabel}
+                                </Link>
+                              ) : exp.livestockGroupId ? (
+                                <Link
+                                  href={`/dashboard/${farm.id}/livestock/${exp.livestockGroupId}`}
+                                  className="block text-muted underline-offset-4 hover:text-ink-strong hover:underline"
+                                >
+                                  {exp.linkedTargetLabel}
+                                </Link>
+                              ) : (
+                                <span className="block text-muted">
+                                  {exp.linkedTargetLabel}
+                                </span>
+                              ))}
+                          </td>
+                          <td className="py-3 pe-4">
+                            <ExpenseStatusSelector
+                              expenseId={exp.id}
+                              currentStatus={exp.status}
+                            />
+                            <span className="sr-only">
+                              {plainLabel(expenseStatusLabels, exp.status)}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap py-3 pe-4 text-end">
+                            <span className="font-medium tabular-nums text-ink-strong">
+                              {formatCurrency(exp.amountNet, currency)}
+                            </span>
+                            {exp.taxAmount > 0 && (
+                              <span className="block text-xs tabular-nums text-muted">
+                                Gross{" "}
+                                {formatCurrency(exp.totalGrossAmount, currency)}{" "}
+                                (Tax {formatCurrency(exp.taxAmount, currency)})
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 text-end">
+                            <DeleteExpenseButton expenseId={exp.id} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="sales" className="space-y-4">

@@ -17,11 +17,13 @@ import { getRolePermissions } from "./permissions";
 import { getAppUrl, sendFarmInvitationEmail } from "./email";
 import {
   CROP_ACTIVITY_TYPES,
+  EXPENSE_CATEGORIES,
   LIVESTOCK_SPECIES,
   PURCHASE_STOCK_CATEGORIES,
   plainLabel,
   roleLabels,
   type CropActivityType,
+  type ExpenseCategory,
   type LivestockSpecies,
   type PurchaseStockCategory,
 } from "./labels";
@@ -1334,6 +1336,14 @@ export async function ensureFarmChartOfAccounts(farmId: string) {
       classification: "overhead_expense" as const,
       isActive: true,
     },
+    {
+      id: `coa_operating_${farmId}`,
+      farmId,
+      accountCode: "6200",
+      name: "Casual Labor, Contractors & Field Services",
+      classification: "operating_expense" as const,
+      isActive: true,
+    },
   ];
 
   const existingCodes = new Set(existing.map((a) => a.accountCode));
@@ -2638,5 +2648,332 @@ export async function recordDirectEntityIncomeAction(formData: FormData) {
   revalidatePath(`/dashboard/${farm.id}/finances`);
   revalidatePath("/finances");
   revalidatePath("/");
+}
+
+// ============================================================================
+// 9. GENERAL FARM EXPENSES & AD-HOC COSTS
+// ============================================================================
+
+const EXPENSE_CATEGORY_SET = new Set<string>(EXPENSE_CATEGORIES);
+const OPERATING_EXPENSE_CATEGORIES = new Set<string>([
+  "seasonal_labor",
+  "land_clearing_prep",
+  "contractor_service",
+  "permanent_labor",
+]);
+const EXPENSE_STATUS_SET = new Set<string>([
+  "draft",
+  "unpaid",
+  "paid",
+  "cancelled",
+]);
+
+function revalidateExpensePaths(
+  farmId: string,
+  cropPlantingId?: string | null,
+  livestockGroupId?: string | null
+) {
+  revalidatePath(`/dashboard/${farmId}/finances`);
+  revalidatePath("/finances");
+  revalidatePath(`/dashboard/${farmId}`);
+  revalidatePath("/");
+  if (cropPlantingId) {
+    revalidatePath(`/dashboard/${farmId}/crops`);
+    revalidatePath(`/dashboard/${farmId}/crops/${cropPlantingId}`);
+  }
+  if (livestockGroupId) {
+    revalidatePath(`/dashboard/${farmId}/livestock`);
+    revalidatePath(`/dashboard/${farmId}/livestock/${livestockGroupId}`);
+  }
+}
+
+export async function createFarmExpenseAction(formData: FormData) {
+  const { farm, user } = await getActiveTenantContext();
+
+  const rawCategory = String(formData.get("category") || "").trim();
+  if (!EXPENSE_CATEGORY_SET.has(rawCategory)) {
+    throw new Error("Choose a valid expense category.");
+  }
+  const category = rawCategory as ExpenseCategory;
+
+  const description = String(formData.get("description") || "").trim();
+  const payeeName = String(formData.get("payeeName") || "").trim();
+  const expenseDate =
+    String(formData.get("expenseDate") || "").trim() ||
+    new Date().toISOString().slice(0, 10);
+  const amountNet = parseFloat(String(formData.get("amountNet") || "0"));
+  const rawTaxRate = parseFloat(String(formData.get("taxRate") || "0"));
+  const taxRate = Number.isNaN(rawTaxRate) || rawTaxRate < 0 ? 0 : rawTaxRate;
+  const paymentMethod = String(formData.get("paymentMethod") || "Cash").trim();
+  const rawStatus = String(formData.get("status") || "paid").trim();
+  const status = (
+    rawStatus === "draft" || rawStatus === "unpaid" || rawStatus === "paid"
+      ? rawStatus
+      : "paid"
+  ) as "draft" | "unpaid" | "paid";
+  const referenceNumber = String(formData.get("referenceNumber") || "").trim();
+  const notes = String(formData.get("notes") || "").trim();
+  const workerIdRaw = String(formData.get("workerId") || "").trim();
+  const allocationScope = String(
+    formData.get("allocationScope") || "farm_overhead"
+  ).trim();
+  const landParcelIdRaw = String(formData.get("landParcelId") || "").trim();
+  const cropCatalogIdRaw = String(formData.get("cropCatalogId") || "").trim();
+  const cropPlantingIdRaw = String(formData.get("cropPlantingId") || "").trim();
+  const livestockSpeciesRaw = String(
+    formData.get("livestockSpecies") || ""
+  ).trim();
+  const livestockGroupIdRaw = String(
+    formData.get("livestockGroupId") || ""
+  ).trim();
+
+  if (!description) {
+    throw new Error("Describe what this expense was for.");
+  }
+  if (!payeeName) {
+    throw new Error("Enter who was paid.");
+  }
+  if (Number.isNaN(amountNet) || amountNet <= 0) {
+    throw new Error("Amount must be greater than 0.");
+  }
+
+  let workerId: string | null = null;
+  if (workerIdRaw && workerIdRaw !== "none") {
+    const [worker] = await db
+      .select({ id: schema.farmWorkers.id })
+      .from(schema.farmWorkers)
+      .where(
+        and(
+          eq(schema.farmWorkers.id, workerIdRaw),
+          eq(schema.farmWorkers.farmId, farm.id)
+        )
+      )
+      .limit(1);
+    if (worker) {
+      workerId = worker.id;
+    }
+  }
+
+  let landParcelId: string | null = null;
+  let cropPlantingId: string | null = null;
+  let cropCatalogId: string | null = null;
+  let livestockGroupId: string | null = null;
+  let livestockSpecies: LivestockSpecies | null = null;
+
+  if (allocationScope === "land_parcel") {
+    if (!landParcelIdRaw || landParcelIdRaw === "none") {
+      throw new Error("Choose a field or camp.");
+    }
+    const [parcel] = await db
+      .select({ id: schema.landParcels.id })
+      .from(schema.landParcels)
+      .where(
+        and(
+          eq(schema.landParcels.id, landParcelIdRaw),
+          eq(schema.landParcels.farmId, farm.id)
+        )
+      )
+      .limit(1);
+    if (!parcel) {
+      throw new Error("Selected field or camp was not found.");
+    }
+    landParcelId = parcel.id;
+  } else if (allocationScope === "crop") {
+    if (cropPlantingIdRaw && cropPlantingIdRaw !== "none") {
+      const [planting] = await db
+        .select({
+          id: schema.cropPlantings.id,
+          cropCatalogId: schema.cropPlantings.cropCatalogId,
+          landParcelId: schema.cropPlantings.landParcelId,
+        })
+        .from(schema.cropPlantings)
+        .where(
+          and(
+            eq(schema.cropPlantings.id, cropPlantingIdRaw),
+            eq(schema.cropPlantings.farmId, farm.id)
+          )
+        )
+        .limit(1);
+      if (!planting) {
+        throw new Error("Selected planting was not found.");
+      }
+      cropPlantingId = planting.id;
+      cropCatalogId = planting.cropCatalogId;
+      landParcelId = planting.landParcelId;
+    } else if (cropCatalogIdRaw && cropCatalogIdRaw !== "none") {
+      const [catalogRow] = await db
+        .select({ id: schema.cropCatalog.id })
+        .from(schema.cropCatalog)
+        .where(
+          and(
+            eq(schema.cropCatalog.id, cropCatalogIdRaw),
+            eq(schema.cropCatalog.farmId, farm.id)
+          )
+        )
+        .limit(1);
+      if (!catalogRow) {
+        throw new Error("Selected crop was not found.");
+      }
+      cropCatalogId = catalogRow.id;
+    }
+    if (!cropPlantingId && !cropCatalogId) {
+      throw new Error("Choose a crop or planting.");
+    }
+  } else if (allocationScope === "livestock") {
+    if (livestockGroupIdRaw && livestockGroupIdRaw !== "none") {
+      const [group] = await db
+        .select({
+          id: schema.livestockGroups.id,
+          species: schema.livestockGroups.species,
+        })
+        .from(schema.livestockGroups)
+        .where(
+          and(
+            eq(schema.livestockGroups.id, livestockGroupIdRaw),
+            eq(schema.livestockGroups.farmId, farm.id)
+          )
+        )
+        .limit(1);
+      if (!group) {
+        throw new Error("Selected animal or group was not found.");
+      }
+      livestockGroupId = group.id;
+      livestockSpecies = group.species;
+    } else {
+      livestockSpecies = normalizeLivestockSpecies(livestockSpeciesRaw);
+    }
+    if (!livestockGroupId && !livestockSpecies) {
+      throw new Error("Choose an animal type or group.");
+    }
+  }
+
+  const accounts = await ensureFarmChartOfAccounts(farm.id);
+  const preferredClassification =
+    cropPlantingId || cropCatalogId
+      ? "direct_cost_crop"
+      : livestockGroupId || livestockSpecies
+        ? "direct_cost_livestock"
+        : OPERATING_EXPENSE_CATEGORIES.has(category)
+          ? "operating_expense"
+          : "overhead_expense";
+
+  const targetAccount =
+    accounts.find((a) => a.classification === preferredClassification) ||
+    accounts.find((a) => a.classification === "overhead_expense") ||
+    accounts[0];
+
+  const roundedNet = Number(amountNet.toFixed(2));
+  const taxAmount = Number((roundedNet * taxRate).toFixed(2));
+  const totalGrossAmount = Number((roundedNet + taxAmount).toFixed(2));
+  const expenseId = `exp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+
+  await db.insert(schema.farmExpenses).values({
+    id: expenseId,
+    farmId: farm.id,
+    expenseDate,
+    category,
+    description,
+    payeeName,
+    workerId,
+    amountNet: roundedNet,
+    taxRate,
+    taxAmount,
+    totalGrossAmount,
+    paymentMethod: paymentMethod || "Cash",
+    status,
+    referenceNumber: referenceNumber || null,
+    notes: notes || null,
+    landParcelId,
+    cropPlantingId,
+    cropCatalogId,
+    livestockGroupId,
+    livestockSpecies,
+    accountId: targetAccount.id,
+    recordedBy: user.id,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidateExpensePaths(farm.id, cropPlantingId, livestockGroupId);
+}
+
+export async function updateFarmExpenseStatusAction(
+  expenseId: string,
+  status: "draft" | "unpaid" | "paid" | "cancelled"
+) {
+  const { farm } = await getActiveTenantContext();
+  if (!expenseId || !EXPENSE_STATUS_SET.has(status)) return;
+
+  const [existing] = await db
+    .select({
+      id: schema.farmExpenses.id,
+      cropPlantingId: schema.farmExpenses.cropPlantingId,
+      livestockGroupId: schema.farmExpenses.livestockGroupId,
+    })
+    .from(schema.farmExpenses)
+    .where(
+      and(
+        eq(schema.farmExpenses.id, expenseId),
+        eq(schema.farmExpenses.farmId, farm.id)
+      )
+    )
+    .limit(1);
+
+  if (!existing) return;
+
+  await db
+    .update(schema.farmExpenses)
+    .set({ status })
+    .where(
+      and(
+        eq(schema.farmExpenses.id, expenseId),
+        eq(schema.farmExpenses.farmId, farm.id)
+      )
+    );
+
+  invalidateFarmCache(farm.id);
+  revalidateExpensePaths(
+    farm.id,
+    existing.cropPlantingId,
+    existing.livestockGroupId
+  );
+}
+
+export async function deleteFarmExpenseAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+  const expenseId = String(formData.get("expenseId") || "").trim();
+  if (!expenseId) return;
+
+  const [existing] = await db
+    .select({
+      id: schema.farmExpenses.id,
+      cropPlantingId: schema.farmExpenses.cropPlantingId,
+      livestockGroupId: schema.farmExpenses.livestockGroupId,
+    })
+    .from(schema.farmExpenses)
+    .where(
+      and(
+        eq(schema.farmExpenses.id, expenseId),
+        eq(schema.farmExpenses.farmId, farm.id)
+      )
+    )
+    .limit(1);
+
+  if (!existing) return;
+
+  await db
+    .delete(schema.farmExpenses)
+    .where(
+      and(
+        eq(schema.farmExpenses.id, expenseId),
+        eq(schema.farmExpenses.farmId, farm.id)
+      )
+    );
+
+  invalidateFarmCache(farm.id);
+  revalidateExpensePaths(
+    farm.id,
+    existing.cropPlantingId,
+    existing.livestockGroupId
+  );
 }
 

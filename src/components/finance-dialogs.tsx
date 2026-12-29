@@ -1,12 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2, Receipt } from "lucide-react";
+import { Plus, Trash2, Receipt, Wallet } from "lucide-react";
 import {
+  deleteFarmExpenseAction,
   deleteSaleLineItemAction,
+  updateFarmExpenseStatusAction,
   updateSaleStatusAction,
 } from "@/lib/actions";
 import { RecordSaleForm } from "@/components/forms/record-sale-form";
+import { RecordExpenseForm } from "@/components/forms/record-expense-form";
 import { AddSaleLineForm } from "@/components/forms/add-sale-line-form";
 import { Button } from "@/components/ui/button";
 import {
@@ -188,6 +191,135 @@ export function SaleStatusSelector({
       <SelectContent>
         <SelectItem value="paid">Paid</SelectItem>
         <SelectItem value="invoiced">Invoiced</SelectItem>
+        <SelectItem value="draft">Draft</SelectItem>
+        <SelectItem value="cancelled">Cancelled</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function RecordExpenseDialog({
+  currency = "ZAR",
+  cropOptions = [],
+  cropPlantings = [],
+  livestockGroups = [],
+  workers = [],
+  parcels = [],
+  buttonVariant = "outline",
+  buttonSize = "sm",
+  buttonLabel = "Record expense",
+}: {
+  currency?: string;
+  cropOptions?: { id: string; label: string }[];
+  cropPlantings?: {
+    id: string;
+    label: string;
+    cropCatalogId?: string;
+  }[];
+  livestockGroups?: {
+    id: string;
+    label: string;
+    species?: string;
+  }[];
+  workers?: {
+    id: string;
+    name: string;
+    workerType: string;
+    label: string;
+  }[];
+  parcels?: { id: string; label: string }[];
+  buttonVariant?: "default" | "outline" | "secondary" | "ghost";
+  buttonSize?: "default" | "sm" | "lg" | "icon";
+  buttonLabel?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant={buttonVariant} size={buttonSize}>
+          <Wallet className="h-3.5 w-3.5" />
+          {buttonLabel}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Record a general expense</DialogTitle>
+          <DialogDescription>
+            Log seasonal labor, land clearing, ad-hoc contractor jobs, repairs
+            or overhead without creating a supplier purchase invoice.
+          </DialogDescription>
+        </DialogHeader>
+        <RecordExpenseForm
+          currency={currency}
+          cropOptions={cropOptions}
+          cropPlantings={cropPlantings}
+          livestockGroups={livestockGroups}
+          workers={workers}
+          parcels={parcels}
+          onSuccess={() => setOpen(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function DeleteExpenseButton({ expenseId }: { expenseId: string }) {
+  const [isPending, startTransition] = React.useTransition();
+
+  return (
+    <button
+      type="button"
+      disabled={isPending}
+      onClick={() => {
+        if (confirm("Remove this expense?")) {
+          startTransition(async () => {
+            const fd = new FormData();
+            fd.set("expenseId", expenseId);
+            await deleteFarmExpenseAction(fd);
+          });
+        }
+      }}
+      className="relative inline-flex h-7 w-7 items-center justify-center text-muted transition-colors hover:bg-surface-strong hover:text-ink-strong disabled:opacity-50 cursor-pointer"
+      title="Remove expense"
+    >
+      <Trash2 className="h-3.5 w-3.5" />
+      <span className="sr-only">Remove expense</span>
+    </button>
+  );
+}
+
+export function ExpenseStatusSelector({
+  expenseId,
+  currentStatus,
+}: {
+  expenseId: string;
+  currentStatus: "draft" | "unpaid" | "paid" | "cancelled";
+}) {
+  const [isPending, startTransition] = React.useTransition();
+
+  return (
+    <Select
+      disabled={isPending}
+      value={currentStatus}
+      onValueChange={(next) => {
+        startTransition(() => {
+          updateFarmExpenseStatusAction(
+            expenseId,
+            next as "draft" | "unpaid" | "paid" | "cancelled"
+          );
+        });
+      }}
+    >
+      <SelectTrigger
+        aria-label="Change expense status"
+        className="h-8 w-28 px-2.5 text-xs"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="paid">Paid</SelectItem>
+        <SelectItem value="unpaid">Unpaid</SelectItem>
         <SelectItem value="draft">Draft</SelectItem>
         <SelectItem value="cancelled">Cancelled</SelectItem>
       </SelectContent>

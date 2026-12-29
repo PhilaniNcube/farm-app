@@ -921,6 +921,14 @@ export async function runSeed() {
       classification: "overhead_expense",
       isActive: true,
     },
+    {
+      id: "coa_operating",
+      farmId: "farm_highveld",
+      accountCode: "6200",
+      name: "Casual Labor, Contractors & Field Services",
+      classification: "operating_expense",
+      isActive: true,
+    },
   ]);
 
   await db.insert(schema.purchases).values([
@@ -1073,6 +1081,58 @@ export async function runSeed() {
       null, null, "lvs_broiler_cycle", "chicken", null, "coa_rev_livestock",
     ],
   });
+
+  // 10C. General Farm Expenses & Ad-Hoc Costs
+  await db.insert(schema.farmExpenses).values([
+    {
+      id: "exp_clearing_oct",
+      farmId: "farm_highveld",
+      expenseDate: "2026-10-09",
+      category: "seasonal_labor",
+      description: "Bush clearing & fence-line prep along East Dryland Flats",
+      payeeName: "Lindiwe Nkosi",
+      workerId: "wrk_3",
+      amountNet: 4800.0,
+      taxRate: 0.0,
+      taxAmount: 0.0,
+      totalGrossAmount: 4800.0,
+      paymentMethod: "Cash",
+      status: "paid",
+      referenceNumber: "WAGE-2026-041",
+      notes: "Seasonal clearing team (4 days casual labor)",
+      landParcelId: "prc_east_dryland",
+      cropPlantingId: null,
+      cropCatalogId: null,
+      livestockGroupId: null,
+      livestockSpecies: null,
+      accountId: "coa_operating",
+      recordedBy: "usr_mgr_sipho",
+    },
+    {
+      id: "exp_fence_repair_oct",
+      farmId: "farm_highveld",
+      expenseDate: "2026-10-21",
+      category: "repairs_maintenance",
+      description: "Ad-hoc perimeter fence & water trough valve repair",
+      payeeName: "Bethal Farm Handyman Services",
+      workerId: null,
+      amountNet: 3250.0,
+      taxRate: 0.15,
+      taxAmount: 487.5,
+      totalGrossAmount: 3737.5,
+      paymentMethod: "EFT",
+      status: "paid",
+      referenceNumber: "JOB-882",
+      notes: "Replaced float valve and tensioned 120m high-tensile wire",
+      landParcelId: "prc_sweetveld_camp1",
+      cropPlantingId: null,
+      cropCatalogId: null,
+      livestockGroupId: null,
+      livestockSpecies: null,
+      accountId: "coa_overhead",
+      recordedBy: "usr_owner_pieter",
+    },
+  ]);
 
   // 11. Machinery & Labor Crews
   await db.insert(schema.farmMachinery).values([

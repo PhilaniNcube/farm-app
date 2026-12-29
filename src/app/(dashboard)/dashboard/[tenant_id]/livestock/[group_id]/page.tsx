@@ -22,9 +22,14 @@ import {
   RecordDirectIncomeDialog,
 } from "@/components/entity-finance-dialogs";
 import { DeletePurchaseLineButton } from "@/components/delete-purchase-line-button";
-import { DeleteSaleLineButton } from "@/components/finance-dialogs";
+import {
+  DeleteExpenseButton,
+  DeleteSaleLineButton,
+} from "@/components/finance-dialogs";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/utils";
 import {
+  expenseCategoryLabels,
+  expenseStatusLabels,
   itemCategoryLabels,
   lineDestinationLabels,
   plainLabel,
@@ -65,6 +70,7 @@ async function CachedLivestockGroupDetailContent({
 
   const hasAnyExpenses =
     data.directExpenses.length > 0 ||
+    data.generalExpenses.length > 0 ||
     data.appliedStockExpenses.length > 0 ||
     data.laborAndMachineryExpenses.length > 0;
 
@@ -521,6 +527,79 @@ async function CachedLivestockGroupDetailContent({
                                 )}
                                 <DeletePurchaseLineButton lineId={line.id} />
                               </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {data.generalExpenses.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-semibold text-ink-strong">
+                    General &amp; labor expenses ({data.generalExpenses.length})
+                  </h3>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-line-strong text-xs font-medium text-muted">
+                          <th scope="col" className="py-2 pe-4 text-start">
+                            Date
+                          </th>
+                          <th scope="col" className="py-2 pe-4 text-start">
+                            Category
+                          </th>
+                          <th scope="col" className="py-2 pe-4 text-start">
+                            Description
+                          </th>
+                          <th scope="col" className="py-2 pe-4 text-start">
+                            Paid to
+                          </th>
+                          <th scope="col" className="py-2 pe-4 text-end">
+                            Net cost
+                          </th>
+                          <th scope="col" className="py-2 text-end">
+                            <span className="sr-only">Remove</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.generalExpenses.map((exp) => (
+                          <tr
+                            key={exp.id}
+                            className={`border-b border-line last:border-b-0 ${exp.isCancelled ? "opacity-50" : ""}`}
+                          >
+                            <td className="whitespace-nowrap py-2.5 pe-4 text-xs text-muted">
+                              {formatDate(exp.expenseDate)}
+                            </td>
+                            <td className="py-2.5 pe-4 text-xs text-muted">
+                              <span>
+                                {plainLabel(expenseCategoryLabels, exp.category)}
+                              </span>
+                              <span className="block">
+                                {plainLabel(expenseStatusLabels, exp.status)}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pe-4">
+                              <span className="font-medium text-ink-strong">
+                                {exp.description}
+                              </span>
+                              {exp.notes && (
+                                <span className="block text-xs text-muted">
+                                  {exp.notes}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 pe-4 text-xs text-muted">
+                              {exp.payeeName}
+                            </td>
+                            <td className="whitespace-nowrap py-2.5 pe-4 text-end font-medium tabular-nums text-ink-strong">
+                              {formatCurrency(exp.amountNet, currency)}
+                            </td>
+                            <td className="py-2.5 text-end">
+                              <DeleteExpenseButton expenseId={exp.id} />
                             </td>
                           </tr>
                         ))}

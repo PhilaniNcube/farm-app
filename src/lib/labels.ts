@@ -169,6 +169,39 @@ export const saleSourceTypeLabels: Record<string, string> = {
   other_income: "Other income",
 };
 
+export const EXPENSE_CATEGORIES = [
+  "seasonal_labor",
+  "land_clearing_prep",
+  "contractor_service",
+  "permanent_labor",
+  "repairs_maintenance",
+  "utilities_water_power",
+  "fuel_transport",
+  "rent_rates_insurance",
+  "admin_misc",
+] as const;
+
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const expenseCategoryLabels: Record<string, string> = {
+  seasonal_labor: "Seasonal / casual labor",
+  land_clearing_prep: "Land clearing & prep",
+  contractor_service: "Contractor / ad-hoc job",
+  permanent_labor: "Permanent wages",
+  repairs_maintenance: "Repairs & maintenance",
+  utilities_water_power: "Utilities & power",
+  fuel_transport: "Fuel & transport",
+  rent_rates_insurance: "Rent, rates & insurance",
+  admin_misc: "Other farm expense",
+};
+
+export const expenseStatusLabels: Record<string, string> = {
+  draft: "Draft",
+  unpaid: "Unpaid",
+  paid: "Paid",
+  cancelled: "Cancelled",
+};
+
 export const PURCHASE_STOCK_CATEGORIES = [
   "seed",
   "fertilizer",

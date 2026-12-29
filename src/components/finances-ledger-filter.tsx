@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import {
+  expenseCategoryLabels,
   lineDestinationLabels,
   plainLabel,
   saleSourceTypeLabels,
@@ -34,6 +35,7 @@ interface FinancesLedgerFilterProps {
 const extraCategoryLabels: Record<string, string> = {
   ...saleSourceTypeLabels,
   ...lineDestinationLabels,
+  ...expenseCategoryLabels,
   applied_crop_stock: "Applied crop stock",
   applied_feed_stock: "Applied feed stock",
   labor_allocation: "Labor allocation",
@@ -88,8 +90,8 @@ export function FinancesLedgerFilter({
           <div className="space-y-1">
             <CardTitle>Income &amp; expense ledger</CardTitle>
             <CardDescription>
-              Inspect every sale, direct purchase, and applied stock cost by crop
-              or animal enterprise (net of tax).
+              Inspect every sale, direct purchase, general expense, and applied
+              stock cost by crop or animal enterprise (net of tax).
             </CardDescription>
           </div>
 

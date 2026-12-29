@@ -372,7 +372,7 @@ async function CachedFarmDashboardContent({
                 {
                   href: `/dashboard/${farmId}/finances`,
                   title: "Finances",
-                  text: "Separate P&L, sales and expenses per crop and animal.",
+                  text: "Separate P&L, sales, general expenses and overhead.",
                 },
               ].map((item) => (
                 <li key={item.href} className="bg-paper">

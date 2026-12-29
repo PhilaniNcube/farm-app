@@ -802,6 +802,82 @@ export const saleLineItems = sqliteTable(
 );
 
 // ============================================================================
+// 7C. GENERAL FARM EXPENSES & AD-HOC COSTS
+// ============================================================================
+
+export const farmExpenses = sqliteTable(
+  "farm_expenses",
+  {
+    id: text("id").primaryKey(),
+    farmId: text("farm_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    expenseDate: text("expense_date").notNull(),
+    category: text("category", {
+      enum: [
+        "seasonal_labor",
+        "land_clearing_prep",
+        "contractor_service",
+        "permanent_labor",
+        "repairs_maintenance",
+        "utilities_water_power",
+        "fuel_transport",
+        "rent_rates_insurance",
+        "admin_misc",
+      ],
+    }).notNull(),
+    description: text("description").notNull(),
+    payeeName: text("payee_name").notNull(),
+    workerId: text("worker_id").references(() => farmWorkers.id, {
+      onDelete: "set null",
+    }),
+    amountNet: real("amount_net").notNull(),
+    taxRate: real("tax_rate").notNull().default(0.0),
+    taxAmount: real("tax_amount").notNull().default(0.0),
+    totalGrossAmount: real("total_gross_amount").notNull(),
+    paymentMethod: text("payment_method"),
+    status: text("status", {
+      enum: ["draft", "unpaid", "paid", "cancelled"],
+    })
+      .notNull()
+      .default("paid"),
+    referenceNumber: text("reference_number"),
+    notes: text("notes"),
+    landParcelId: text("land_parcel_id").references(() => landParcels.id, {
+      onDelete: "set null",
+    }),
+    cropPlantingId: text("crop_planting_id").references(
+      () => cropPlantings.id,
+      { onDelete: "set null" }
+    ),
+    cropCatalogId: text("crop_catalog_id").references(
+      () => cropCatalog.id,
+      { onDelete: "set null" }
+    ),
+    livestockGroupId: text("livestock_group_id").references(
+      () => livestockGroups.id,
+      { onDelete: "set null" }
+    ),
+    livestockSpecies: text("livestock_species", {
+      enum: ["cattle", "sheep", "goat", "pig", "chicken", "rabbit", "fish"],
+    }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => chartOfAccounts.id, { onDelete: "restrict" }),
+    recordedBy: text("recorded_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: text("created_at").notNull().default(nowIso),
+  },
+  (table) => [
+    index("idx_farm_expenses_farm").on(table.farmId, table.expenseDate),
+    index("idx_farm_expenses_crop").on(table.cropPlantingId),
+    index("idx_farm_expenses_livestock").on(table.livestockGroupId),
+    index("idx_farm_expenses_parcel").on(table.landParcelId),
+  ]
+);
+
+// ============================================================================
 // 8. OVERHEAD ENGINE: MACHINERY & LABOR CREWS
 // ============================================================================
 
