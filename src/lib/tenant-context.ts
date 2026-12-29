@@ -24,6 +24,134 @@ export function isDemoEnabled(): boolean {
   );
 }
 
+function parseMemberPermissions(
+  role: string,
+  rawPermissions: string | null | undefined
+): string[] {
+  if (rawPermissions) {
+    try {
+      const parsed = JSON.parse(rawPermissions);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.filter((p): p is string => typeof p === "string");
+      }
+    } catch {
+      // Fall back to role defaults below (never farm:admin)
+    }
+  }
+  return getRolePermissions(role);
+}
+
+/**
+ * Strict tenant + membership resolver for Server Actions and Route Handlers.
+ * Fails closed by throwing instead of redirecting or falling back to another farm.
+ */
+export async function requireAuthorizedFarmContext(
+  requestedFarmId?: string | null
+) {
+  if (isDemoEnabled()) {
+    await ensureSeeded();
+  }
+
+  let sessionUser: any = null;
+  try {
+    const reqHeaders = await headers();
+    const sessionData = await auth.api.getSession({
+      headers: reqHeaders,
+    });
+    if (sessionData?.user?.id) {
+      sessionUser = sessionData.user;
+    }
+  } catch {
+    // Session retrieval error
+  }
+
+  if (!isDemoEnabled() && !sessionUser) {
+    throw new Error("Unauthorized: Please sign in.");
+  }
+
+  let activeUserId = sessionUser?.id;
+  if (!activeUserId && isDemoEnabled()) {
+    const cookieStore = await cookies();
+    activeUserId =
+      cookieStore.get(ACTIVE_USER_COOKIE)?.value || "usr_owner_pieter";
+  }
+
+  const dbUsers = activeUserId
+    ? await db
+        .select()
+        .from(schema.user)
+        .where(eq(schema.user.id, activeUserId))
+    : [];
+  const currentUser = dbUsers[0] || sessionUser;
+
+  if (!currentUser?.id) {
+    throw new Error("Unauthorized: Please sign in.");
+  }
+
+  const userMemberships = await db
+    .select()
+    .from(schema.member)
+    .where(eq(schema.member.userId, currentUser.id));
+
+  const connectedOrgIds = userMemberships.map((m) => m.organizationId);
+  let allFarms: any[] = [];
+  if (connectedOrgIds.length > 0) {
+    allFarms = await db
+      .select()
+      .from(schema.organization)
+      .where(inArray(schema.organization.id, connectedOrgIds));
+  }
+
+  if (!isDemoEnabled()) {
+    allFarms = allFarms.filter((f) => {
+      if (DEMO_FARM_IDS.includes(f.id)) return false;
+      try {
+        const meta = JSON.parse(f.metadata || "{}");
+        if (meta?.isDemo) return false;
+      } catch {}
+      return true;
+    });
+  }
+
+  const trimmedRequested = (requestedFarmId || "").trim();
+  let currentFarm: any;
+  if (trimmedRequested) {
+    currentFarm = allFarms.find((f) => f.id === trimmedRequested);
+    if (!currentFarm) {
+      throw new Error("Unauthorized: You do not have access to this farm.");
+    }
+  } else {
+    const cookieStore = await cookies();
+    const cookieFarmId = cookieStore.get(ACTIVE_FARM_COOKIE)?.value;
+    currentFarm = allFarms.find((f) => f.id === cookieFarmId) || allFarms[0];
+  }
+
+  if (!currentFarm) {
+    throw new Error("Unauthorized: No authorized farm found.");
+  }
+
+  const currentMember = userMemberships.find(
+    (m) => m.organizationId === currentFarm.id
+  );
+  if (!currentMember) {
+    throw new Error("Unauthorized: You are not a member of this farm.");
+  }
+
+  const memberRole = currentMember.role;
+  const memberPermissions = parseMemberPermissions(
+    memberRole,
+    currentMember.permissions
+  );
+
+  return {
+    farm: currentFarm,
+    allFarms,
+    user: currentUser,
+    memberRole,
+    memberPermissions,
+  };
+}
+
 export async function getActiveTenantContext(overrideFarmId?: string) {
   if (isDemoEnabled()) {
     await ensureSeeded();
@@ -181,11 +309,15 @@ export async function getActiveTenantContext(overrideFarmId?: string) {
   const currentMember = userMemberships.find(
     (m) => m.organizationId === currentFarm.id
   );
+  if (!currentMember) {
+    redirect("/login");
+  }
 
-  const memberRole = currentMember?.role || "owner";
-  const memberPermissions = currentMember?.permissions
-    ? (JSON.parse(currentMember.permissions) as string[])
-    : ["farm:admin"];
+  const memberRole = currentMember.role;
+  const memberPermissions = parseMemberPermissions(
+    memberRole,
+    currentMember.permissions
+  );
 
   // 8. Fetch users belonging ONLY to current farm (tenant-scoped workforce/identity)
   const farmMembers = await db

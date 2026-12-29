@@ -9,6 +9,7 @@ import {
   Sprout,
   Beef,
   Users,
+  Store,
   ReceiptText,
   BarChart3,
 } from "lucide-react";
@@ -20,6 +21,7 @@ const icons = {
   crops: Sprout,
   livestock: Beef,
   people: Users,
+  suppliers: Store,
   purchases: ReceiptText,
   finances: BarChart3,
 } as const;

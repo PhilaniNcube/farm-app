@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useParams } from "next/navigation";
 import { Pencil, Plus, Store, Trash2, Receipt, Wallet } from "lucide-react";
 import {
   deleteFarmExpenseAction,
@@ -10,7 +11,10 @@ import {
   updateSaleStatusAction,
 } from "@/lib/actions";
 import { RecordSaleForm } from "@/components/forms/record-sale-form";
-import { FarmSupplierForm } from "@/components/forms/farm-supplier-form";
+import {
+  FarmSupplierForm,
+  type EditableFarmSupplier,
+} from "@/components/forms/farm-supplier-form";
 import {
   RecordExpenseForm,
   type EditableFarmExpense,
@@ -236,6 +240,50 @@ export function CreateSupplierDialog({
   );
 }
 
+export function EditSupplierDialog({
+  supplier,
+  variant = "icon",
+}: {
+  supplier: EditableFarmSupplier;
+  variant?: "icon" | "button";
+}) {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {variant === "button" ? (
+          <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+            <Pencil className="h-3.5 w-3.5" />
+            Edit details
+          </Button>
+        ) : (
+          <button
+            type="button"
+            className="relative inline-flex h-7 w-7 items-center justify-center text-muted transition-colors hover:bg-surface-strong hover:text-ink-strong cursor-pointer"
+            title="Edit supplier"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            <span className="sr-only">Edit supplier</span>
+          </button>
+        )}
+      </DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Edit supplier</DialogTitle>
+          <DialogDescription>
+            Update contact details, account number or notes for {supplier.name}.
+          </DialogDescription>
+        </DialogHeader>
+        <FarmSupplierForm
+          initialSupplier={supplier}
+          onSuccess={() => setOpen(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function SupplierStatusToggleButton({
   supplierId,
   isActive,
@@ -243,6 +291,9 @@ export function SupplierStatusToggleButton({
   supplierId: string;
   isActive: boolean;
 }) {
+  const params = useParams<{ tenant_id?: string }>();
+  const tenantId =
+    typeof params?.tenant_id === "string" ? params.tenant_id : undefined;
   const [isPending, startTransition] = React.useTransition();
 
   return (
@@ -254,7 +305,7 @@ export function SupplierStatusToggleButton({
       className="h-7 text-xs"
       onClick={() => {
         startTransition(() => {
-          toggleFarmSupplierStatusAction(supplierId, !isActive);
+          toggleFarmSupplierStatusAction(supplierId, !isActive, tenantId);
         });
       }}
     >
@@ -277,6 +328,8 @@ export function RecordExpenseDialog({
   defaultCropPlantingId,
   defaultLivestockSpecies,
   defaultLivestockGroupId,
+  defaultPayeeType,
+  defaultSupplierId,
   buttonVariant = "outline",
   buttonSize = "sm",
   buttonLabel = "Record expense",
@@ -314,6 +367,8 @@ export function RecordExpenseDialog({
   defaultCropPlantingId?: string;
   defaultLivestockSpecies?: string;
   defaultLivestockGroupId?: string;
+  defaultPayeeType?: "supplier" | "worker" | "other";
+  defaultSupplierId?: string;
   buttonVariant?: "default" | "outline" | "secondary" | "ghost";
   buttonSize?: "default" | "sm" | "lg" | "icon";
   buttonLabel?: string;
@@ -351,6 +406,8 @@ export function RecordExpenseDialog({
           defaultCropPlantingId={defaultCropPlantingId}
           defaultLivestockSpecies={defaultLivestockSpecies}
           defaultLivestockGroupId={defaultLivestockGroupId}
+          defaultPayeeType={defaultPayeeType}
+          defaultSupplierId={defaultSupplierId}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>
@@ -436,6 +493,9 @@ export function EditExpenseDialog({
 }
 
 export function DeleteExpenseButton({ expenseId }: { expenseId: string }) {
+  const params = useParams<{ tenant_id?: string }>();
+  const tenantId =
+    typeof params?.tenant_id === "string" ? params.tenant_id : undefined;
   const [isPending, startTransition] = React.useTransition();
 
   return (
@@ -446,6 +506,7 @@ export function DeleteExpenseButton({ expenseId }: { expenseId: string }) {
         if (confirm("Remove this expense?")) {
           startTransition(async () => {
             const fd = new FormData();
+            if (tenantId) fd.set("farmId", tenantId);
             fd.set("expenseId", expenseId);
             await deleteFarmExpenseAction(fd);
           });
@@ -467,6 +528,9 @@ export function ExpenseStatusSelector({
   expenseId: string;
   currentStatus: "draft" | "unpaid" | "paid" | "cancelled";
 }) {
+  const params = useParams<{ tenant_id?: string }>();
+  const tenantId =
+    typeof params?.tenant_id === "string" ? params.tenant_id : undefined;
   const [isPending, startTransition] = React.useTransition();
 
   return (
@@ -477,7 +541,8 @@ export function ExpenseStatusSelector({
         startTransition(() => {
           updateFarmExpenseStatusAction(
             expenseId,
-            next as "draft" | "unpaid" | "paid" | "cancelled"
+            next as "draft" | "unpaid" | "paid" | "cancelled",
+            tenantId
           );
         });
       }}

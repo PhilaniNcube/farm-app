@@ -32,6 +32,9 @@ interface UploadReceiptDialogProps {
     category: string;
     label: string;
   }[];
+  defaultSupplierId?: string;
+  buttonVariant?: "default" | "outline" | "secondary" | "ghost";
+  buttonLabel?: string;
 }
 
 export function UploadReceiptDialog({
@@ -40,15 +43,18 @@ export function UploadReceiptDialog({
   cropPlantings = [],
   livestockGroups = [],
   suppliers = [],
+  defaultSupplierId,
+  buttonVariant = "default",
+  buttonLabel = "Add a purchase",
 }: UploadReceiptDialogProps = {}) {
   const [open, setOpen] = React.useState(false);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm">
+        <Button variant={buttonVariant} size="sm">
           <CloudUpload className="h-3.5 w-3.5" />
-          Add a purchase
+          {buttonLabel}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
@@ -65,6 +71,7 @@ export function UploadReceiptDialog({
           cropPlantings={cropPlantings}
           livestockGroups={livestockGroups}
           suppliers={suppliers}
+          defaultSupplierId={defaultSupplierId}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>

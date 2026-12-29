@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useParams } from "next/navigation";
 import { useForm, Controller, useWatch } from "react-hook-form";
 import { valibotResolver } from "@hookform/resolvers/valibot";
 import {
@@ -98,6 +99,8 @@ interface RecordExpenseFormProps {
   defaultCropPlantingId?: string;
   defaultLivestockSpecies?: string;
   defaultLivestockGroupId?: string;
+  defaultPayeeType?: "supplier" | "worker" | "other";
+  defaultSupplierId?: string;
   initialExpense?: EditableFarmExpense;
   onSuccess?: () => void;
 }
@@ -116,9 +119,14 @@ export function RecordExpenseForm({
   defaultCropPlantingId,
   defaultLivestockSpecies,
   defaultLivestockGroupId,
+  defaultPayeeType,
+  defaultSupplierId,
   initialExpense,
   onSuccess,
 }: RecordExpenseFormProps) {
+  const params = useParams<{ tenant_id?: string }>();
+  const tenantId =
+    typeof params?.tenant_id === "string" ? params.tenant_id : undefined;
   const todayStr = React.useMemo(() => new Date().toISOString().slice(0, 10), []);
   const isEditing = Boolean(initialExpense);
 
@@ -141,7 +149,11 @@ export function RecordExpenseForm({
       : initialExpense.workerId
         ? "worker"
         : "other"
-    : "other";
+    : defaultPayeeType ?? (defaultSupplierId ? "supplier" : "other");
+
+  const defaultSupplierMatch = defaultSupplierId
+    ? suppliers.find((s) => s.id === defaultSupplierId)
+    : undefined;
 
   const form = useForm<RecordExpenseFormValues>({
     resolver: valibotResolver(RecordExpenseSchema),
@@ -152,12 +164,14 @@ export function RecordExpenseForm({
       payeeType: initialPayeeType,
       supplierId:
         initialExpense?.supplierId ||
+        defaultSupplierId ||
         (initialPayeeType === "supplier" && suppliers.length === 0
           ? "__new__"
           : "none"),
       newSupplierCategory: "other",
       workerId: initialExpense?.workerId || "none",
-      payeeName: initialExpense?.payeeName || "",
+      payeeName:
+        initialExpense?.payeeName || defaultSupplierMatch?.name || "",
       expenseDate: initialExpense?.expenseDate || todayStr,
       amountNet: initialExpense ? String(initialExpense.amountNet) : "",
       taxRate: initialExpense
@@ -206,6 +220,9 @@ export function RecordExpenseForm({
   >(async (_prevState, values) => {
     try {
       const formData = new FormData();
+      if (tenantId) {
+        formData.set("farmId", tenantId);
+      }
       if (initialExpense) {
         formData.set("expenseId", initialExpense.id);
       }

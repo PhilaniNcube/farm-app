@@ -3,7 +3,12 @@ import { db, schema } from "@/db";
 import { ensureSeeded } from "@/db/seed";
 import { eq, desc, inArray, and } from "drizzle-orm";
 import { computeFarmFinances } from "./finance-rollup";
-import { plainLabel, speciesLabels, supplierCategoryLabels } from "./labels";
+import {
+  expenseCategoryLabels,
+  plainLabel,
+  speciesLabels,
+  supplierCategoryLabels,
+} from "./labels";
 import { computePurchaseAllocation } from "./purchase-allocation";
 
 // ============================================================================
@@ -2190,6 +2195,358 @@ export async function getCachedLivestockGroupDetail(
     livestockGroups: livestockOptions,
     vetBatches,
     ...mappingOptions,
+  };
+}
+
+function matchesSupplierPurchase(
+  supplier: { id: string; name: string },
+  purchase: { supplierId: string | null; vendorName: string }
+) {
+  if (purchase.supplierId) {
+    return purchase.supplierId === supplier.id;
+  }
+  return (
+    purchase.vendorName.trim().toLowerCase() ===
+    supplier.name.trim().toLowerCase()
+  );
+}
+
+function matchesSupplierExpense(
+  supplier: { id: string; name: string },
+  expense: { supplierId: string | null; workerId: string | null; payeeName: string }
+) {
+  if (expense.supplierId) {
+    return expense.supplierId === supplier.id;
+  }
+  if (expense.workerId) {
+    return false;
+  }
+  return (
+    expense.payeeName.trim().toLowerCase() ===
+    supplier.name.trim().toLowerCase()
+  );
+}
+
+export async function getCachedSuppliers(farmId: string) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(
+    `farm-${farmId}`,
+    `farm-${farmId}-suppliers`,
+    `farm-${farmId}-finances`,
+    `farm-${farmId}-storage`
+  );
+
+  await ensureSeeded();
+
+  const [suppliers, purchases, expenses] = await Promise.all([
+    db
+      .select()
+      .from(schema.farmSuppliers)
+      .where(eq(schema.farmSuppliers.farmId, farmId)),
+    db.select().from(schema.purchases).where(eq(schema.purchases.farmId, farmId)),
+    db
+      .select()
+      .from(schema.farmExpenses)
+      .where(eq(schema.farmExpenses.farmId, farmId)),
+  ]);
+
+  const enrichedSuppliers = suppliers
+    .map((sup) => {
+      const matchedPurchases = purchases.filter(
+        (p) => p.status !== "cancelled" && matchesSupplierPurchase(sup, p)
+      );
+      const matchedExpenses = expenses.filter(
+        (e) => e.status !== "cancelled" && matchesSupplierExpense(sup, e)
+      );
+
+      const purchaseSpendNet = roundCurrency(
+        matchedPurchases.reduce(
+          (acc, p) => acc + Math.max(0, p.totalGrossAmount - (p.totalTaxAmount || 0)),
+          0
+        )
+      );
+      const expenseSpendNet = roundCurrency(
+        matchedExpenses.reduce((acc, e) => acc + (e.amountNet || 0), 0)
+      );
+      const totalSpendNet = roundCurrency(purchaseSpendNet + expenseSpendNet);
+
+      const allDates = [
+        ...matchedPurchases.map((p) => p.purchaseDate),
+        ...matchedExpenses.map((e) => e.expenseDate),
+      ].sort((a, b) => b.localeCompare(a));
+
+      return {
+        ...sup,
+        purchaseCount: matchedPurchases.length,
+        expenseCount: matchedExpenses.length,
+        totalActivityCount: matchedPurchases.length + matchedExpenses.length,
+        purchaseSpendNet,
+        expenseSpendNet,
+        totalSpendNet,
+        lastActivityDate: allDates[0] || null,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return {
+    suppliers: enrichedSuppliers,
+    summary: {
+      totalCount: enrichedSuppliers.length,
+      activeCount: enrichedSuppliers.filter((s) => s.isActive).length,
+      totalSpendNet: roundCurrency(
+        enrichedSuppliers.reduce((acc, s) => acc + s.totalSpendNet, 0)
+      ),
+      totalActivities: enrichedSuppliers.reduce(
+        (acc, s) => acc + s.totalActivityCount,
+        0
+      ),
+    },
+  };
+}
+
+export async function getCachedSupplierDetail(
+  farmId: string,
+  supplierId: string
+) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(
+    `farm-${farmId}`,
+    `farm-${farmId}-suppliers`,
+    `farm-${farmId}-finances`,
+    `farm-${farmId}-storage`
+  );
+
+  await ensureSeeded();
+
+  const [supplier] = await db
+    .select()
+    .from(schema.farmSuppliers)
+    .where(
+      and(
+        eq(schema.farmSuppliers.id, supplierId),
+        eq(schema.farmSuppliers.farmId, farmId)
+      )
+    )
+    .limit(1);
+
+  if (!supplier) return null;
+
+  const [
+    allPurchases,
+    allExpenses,
+    cropPlantings,
+    cropCatalog,
+    landParcels,
+    livestockGroups,
+    farmWorkers,
+    allSuppliers,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(schema.purchases)
+      .where(eq(schema.purchases.farmId, farmId))
+      .orderBy(desc(schema.purchases.purchaseDate)),
+    db
+      .select()
+      .from(schema.farmExpenses)
+      .where(eq(schema.farmExpenses.farmId, farmId))
+      .orderBy(
+        desc(schema.farmExpenses.expenseDate),
+        desc(schema.farmExpenses.createdAt)
+      ),
+    db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
+    db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
+    db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
+    db.select().from(schema.livestockGroups).where(eq(schema.livestockGroups.farmId, farmId)),
+    db.select().from(schema.farmWorkers).where(eq(schema.farmWorkers.farmId, farmId)),
+    db.select().from(schema.farmSuppliers).where(eq(schema.farmSuppliers.farmId, farmId)),
+  ]);
+
+  const matchedPurchases = allPurchases.filter((p) =>
+    matchesSupplierPurchase(supplier, p)
+  );
+  const matchedPurchaseIds = matchedPurchases.map((p) => p.id);
+  const purchaseLines =
+    matchedPurchaseIds.length > 0
+      ? await db
+          .select()
+          .from(schema.purchaseLineItems)
+          .where(inArray(schema.purchaseLineItems.purchaseId, matchedPurchaseIds))
+      : [];
+
+  const matchedExpenses = allExpenses.filter((e) =>
+    matchesSupplierExpense(supplier, e)
+  );
+
+  const { cropOptions, cropPlantingOptions, livestockOptions } =
+    buildCropAndAnimalOptions(
+      cropCatalog,
+      cropPlantings,
+      landParcels,
+      livestockGroups
+    );
+  const cropById = new Map(cropCatalog.map((c) => [c.id, c]));
+  const plantingOptById = new Map(cropPlantingOptions.map((p) => [p.id, p]));
+  const livestockOptById = new Map(livestockOptions.map((l) => [l.id, l]));
+  const parcelById = new Map(landParcels.map((p) => [p.id, p]));
+
+  const workerOptions = farmWorkers
+    .filter((w) => w.isActive)
+    .map((w) => {
+      const name = [w.firstName, w.lastName].filter(Boolean).join(" ");
+      return {
+        id: w.id,
+        name,
+        workerType: w.workerType,
+        label: w.organizationName ? `${name} (${w.organizationName})` : name,
+      };
+    });
+  const parcelOptions = landParcels.map((p) => ({
+    id: p.id,
+    label: p.code ? `${p.name} (${p.code})` : p.name,
+  }));
+  const supplierOptions = buildSupplierOptions(allSuppliers);
+
+  const enrichedPurchases = matchedPurchases.map((p) => {
+    const lines = purchaseLines.filter((l) => l.purchaseId === p.id);
+    const amountNet = roundCurrency(
+      Math.max(0, p.totalGrossAmount - (p.totalTaxAmount || 0))
+    );
+    const lineSummary =
+      lines.length > 0
+        ? lines.map((l) => l.description).join(", ")
+        : "No lines itemised yet";
+    return {
+      ...p,
+      amountNet,
+      lineCount: lines.length,
+      lineSummary,
+      isCancelled: p.status === "cancelled",
+    };
+  });
+
+  const enrichedExpenses = matchedExpenses.map((exp) => {
+    const plantingOpt = exp.cropPlantingId
+      ? plantingOptById.get(exp.cropPlantingId)
+      : undefined;
+    const livestockOpt = exp.livestockGroupId
+      ? livestockOptById.get(exp.livestockGroupId)
+      : undefined;
+    const parcel = exp.landParcelId
+      ? parcelById.get(exp.landParcelId)
+      : undefined;
+
+    const resolvedCropId =
+      exp.cropCatalogId || plantingOpt?.cropCatalogId || null;
+    const resolvedCrop = resolvedCropId
+      ? cropById.get(resolvedCropId)
+      : undefined;
+    const resolvedSpecies =
+      exp.livestockSpecies || livestockOpt?.species || null;
+
+    let unitLabel = "General farm overhead";
+    if (resolvedCrop) {
+      unitLabel = resolvedCrop.commonName;
+    } else if (resolvedSpecies) {
+      unitLabel = speciesLabels[resolvedSpecies] || resolvedSpecies;
+    }
+
+    const parcelLabel = parcel
+      ? `${parcel.name}${parcel.code ? ` (${parcel.code})` : ""}`
+      : null;
+
+    return {
+      ...exp,
+      unitLabel,
+      linkedTargetLabel: plantingOpt?.label || livestockOpt?.label || null,
+      parcelName: parcelLabel,
+      isCancelled: exp.status === "cancelled",
+    };
+  });
+
+  const activities = [
+    ...enrichedPurchases.map((p) => ({
+      id: `pur_${p.id}`,
+      kind: "purchase" as const,
+      date: p.purchaseDate,
+      categoryLabel: "Purchase invoice",
+      description: p.lineSummary,
+      reference: p.invoiceNumber || null,
+      linkedLabel: `${p.lineCount} ${p.lineCount === 1 ? "line" : "lines"}`,
+      cropPlantingId: null as string | null,
+      livestockGroupId: null as string | null,
+      status: p.status,
+      isCancelled: p.isCancelled,
+      amountNet: p.amountNet,
+      totalGrossAmount: p.totalGrossAmount,
+      taxAmount: p.totalTaxAmount || 0,
+      paymentMethod: p.paymentMethod,
+      receiptImageUrl: p.receiptImageUrl,
+    })),
+    ...enrichedExpenses.map((e) => ({
+      id: `exp_${e.id}`,
+      kind: "expense" as const,
+      date: e.expenseDate,
+      categoryLabel: plainLabel(expenseCategoryLabels, e.category),
+      description: e.description,
+      reference: e.referenceNumber || null,
+      linkedLabel:
+        e.linkedTargetLabel ||
+        (e.parcelName ? `${e.unitLabel} · ${e.parcelName}` : e.unitLabel),
+      cropPlantingId: e.cropPlantingId,
+      livestockGroupId: e.livestockGroupId,
+      status: e.status,
+      isCancelled: e.isCancelled,
+      amountNet: e.amountNet,
+      totalGrossAmount: e.totalGrossAmount,
+      taxAmount: e.taxAmount,
+      paymentMethod: e.paymentMethod,
+      receiptImageUrl: null as string | null,
+    })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+
+  const activePurchases = enrichedPurchases.filter((p) => !p.isCancelled);
+  const activeExpenses = enrichedExpenses.filter((e) => !e.isCancelled);
+
+  const purchaseSpendNet = roundCurrency(
+    activePurchases.reduce((acc, p) => acc + p.amountNet, 0)
+  );
+  const purchaseSpendGross = roundCurrency(
+    activePurchases.reduce((acc, p) => acc + p.totalGrossAmount, 0)
+  );
+  const expenseSpendNet = roundCurrency(
+    activeExpenses.reduce((acc, e) => acc + e.amountNet, 0)
+  );
+  const expenseSpendGross = roundCurrency(
+    activeExpenses.reduce((acc, e) => acc + e.totalGrossAmount, 0)
+  );
+  const activeDates = [
+    ...activePurchases.map((p) => p.purchaseDate),
+    ...activeExpenses.map((e) => e.expenseDate),
+  ].sort((a, b) => b.localeCompare(a));
+
+  return {
+    supplier,
+    purchases: enrichedPurchases,
+    expenses: enrichedExpenses,
+    activities,
+    summary: {
+      totalSpendNet: roundCurrency(purchaseSpendNet + expenseSpendNet),
+      totalSpendGross: roundCurrency(purchaseSpendGross + expenseSpendGross),
+      purchaseSpendNet,
+      purchaseCount: activePurchases.length,
+      expenseSpendNet,
+      expenseCount: activeExpenses.length,
+      lastActivityDate: activeDates[0] || null,
+    },
+    cropOptions,
+    cropPlantings: cropPlantingOptions,
+    livestockGroups: livestockOptions,
+    workerOptions,
+    supplierOptions,
+    parcelOptions,
   };
 }
 

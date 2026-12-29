@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useParams } from "next/navigation";
 import { useForm, Controller, useWatch } from "react-hook-form";
 import { valibotResolver } from "@hookform/resolvers/valibot";
 import { recordDirectEntityExpenseAction } from "@/lib/actions";
@@ -70,6 +71,9 @@ export function DirectEntityExpenseForm({
   suppliers = [],
   onSuccess,
 }: DirectEntityExpenseFormProps) {
+  const params = useParams<{ tenant_id?: string }>();
+  const tenantId =
+    typeof params?.tenant_id === "string" ? params.tenant_id : undefined;
   const today = React.useMemo(() => new Date().toISOString().slice(0, 10), []);
   const defaultStockCategory =
     entityType === "crop_planting" ? "fertilizer" : "feed_ingredient";
@@ -205,6 +209,9 @@ export function DirectEntityExpenseForm({
   >(async (_prevState, values) => {
     try {
       const formData = new FormData();
+      if (tenantId) {
+        formData.set("farmId", tenantId);
+      }
       formData.set("entityType", values.entityType);
       formData.set("entityId", values.entityId);
       formData.set("entryMode", values.entryMode);

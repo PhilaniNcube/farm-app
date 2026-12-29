@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useParams } from "next/navigation";
 import { useForm, Controller, useWatch } from "react-hook-form";
 import { valibotResolver } from "@hookform/resolvers/valibot";
 import { Plus, Trash2, Calculator } from "lucide-react";
@@ -83,6 +84,7 @@ interface UploadReceiptFormProps {
     category: string;
     label: string;
   }[];
+  defaultSupplierId?: string;
 }
 
 export function UploadReceiptForm({
@@ -92,7 +94,11 @@ export function UploadReceiptForm({
   cropPlantings = [],
   livestockGroups = [],
   suppliers = [],
+  defaultSupplierId,
 }: UploadReceiptFormProps) {
+  const params = useParams<{ tenant_id?: string }>();
+  const tenantId =
+    typeof params?.tenant_id === "string" ? params.tenant_id : undefined;
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [fileError, setFileError] = React.useState<string | null>(null);
   const [uploadPhase, setUploadPhase] = React.useState<"idle" | "uploading" | "saving">(
@@ -103,12 +109,16 @@ export function UploadReceiptForm({
 
   const todayStr = React.useMemo(() => new Date().toISOString().slice(0, 10), []);
 
+  const defaultSupplierMatch = defaultSupplierId
+    ? suppliers.find((s) => s.id === defaultSupplierId)
+    : undefined;
+
   const form = useForm<UploadReceiptFormValues>({
     resolver: valibotResolver(UploadReceiptSchema),
     defaultValues: {
-      supplierId: "none",
+      supplierId: defaultSupplierId || "none",
       newSupplierCategory: "coop_agri_store",
-      vendorName: "",
+      vendorName: defaultSupplierMatch?.name || "",
       invoiceNumber: "",
       purchaseDate: todayStr,
       totalGrossAmount: "",
@@ -124,6 +134,9 @@ export function UploadReceiptForm({
   >(async (_prevState, values) => {
     try {
       const formData = new FormData();
+      if (tenantId) {
+        formData.set("farmId", tenantId);
+      }
       formData.set("supplierId", values.supplierId || "none");
       formData.set(
         "newSupplierCategory",
@@ -144,6 +157,7 @@ export function UploadReceiptForm({
           const direct = await uploadDocumentDirect({
             file: selectedFile,
             folder: "receipts",
+            farmId: tenantId,
           });
           if (direct.status === "uploaded") {
             formData.set("receiptFileKey", direct.key);

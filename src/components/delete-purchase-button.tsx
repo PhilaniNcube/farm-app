@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useParams } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { deletePurchaseAction } from "@/lib/actions";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,9 @@ export function DeletePurchaseButton({
   totalGrossLabel: string;
   lineCount: number;
 }) {
+  const params = useParams<{ tenant_id?: string }>();
+  const tenantId =
+    typeof params?.tenant_id === "string" ? params.tenant_id : undefined;
   const [open, setOpen] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [isPending, startTransition] = React.useTransition();
@@ -44,6 +48,7 @@ export function DeletePurchaseButton({
     startTransition(async () => {
       try {
         const fd = new FormData();
+        if (tenantId) fd.set("farmId", tenantId);
         fd.set("purchaseId", purchaseId);
         const result = await deletePurchaseAction(fd);
         if (result.status === "error") {

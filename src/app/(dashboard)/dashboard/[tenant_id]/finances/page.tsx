@@ -1,6 +1,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { getActiveTenantContext } from "@/lib/tenant-context";
+import { hasPermission } from "@/lib/permissions";
 import { getCachedFarmFinances } from "@/lib/queries";
 import {
   Card,
@@ -17,6 +18,7 @@ import {
   DeleteExpenseButton,
   DeleteSaleLineButton,
   EditExpenseDialog,
+  EditSupplierDialog,
   ExpenseStatusSelector,
   RecordExpenseDialog,
   RecordSaleDialog,
@@ -112,7 +114,10 @@ async function CachedFinancesContent({
 }) {
   const resolvedParams = (await params) || ({} as { tenant_id?: string });
   const tenant_id = resolvedParams.tenant_id;
-  const { farm } = await getActiveTenantContext(tenant_id);
+  const { farm, memberPermissions } = await getActiveTenantContext(tenant_id);
+  const canWriteFinances = hasPermission(memberPermissions, "finances:write");
+  const canManageSuppliers =
+    canWriteFinances || hasPermission(memberPermissions, "storage:write");
   const data = await getCachedFarmFinances(farm.id);
 
   const currency = farm.currency || "ZAR";
@@ -166,15 +171,17 @@ async function CachedFinancesContent({
           automatically from your Crops and Livestock records.
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <RecordExpenseDialog
-            currency={currency}
-            cropOptions={data.cropOptions}
-            cropPlantings={data.cropPlantings}
-            livestockGroups={data.livestockGroups}
-            workers={data.workers}
-            suppliers={data.supplierOptions}
-            parcels={data.parcels}
-          />
+          {canWriteFinances && (
+            <RecordExpenseDialog
+              currency={currency}
+              cropOptions={data.cropOptions}
+              cropPlantings={data.cropPlantings}
+              livestockGroups={data.livestockGroups}
+              workers={data.workers}
+              suppliers={data.supplierOptions}
+              parcels={data.parcels}
+            />
+          )}
           <RecordSaleDialog
             currency={currency}
             cropOptions={data.cropOptions}
@@ -349,15 +356,17 @@ async function CachedFinancesContent({
                   supplier purchase invoice.
                 </CardDescription>
               </div>
-              <RecordExpenseDialog
-                currency={currency}
-                cropOptions={data.cropOptions}
-                cropPlantings={data.cropPlantings}
-                livestockGroups={data.livestockGroups}
-                workers={data.workers}
-                suppliers={data.supplierOptions}
-                parcels={data.parcels}
-              />
+              {canWriteFinances && (
+                <RecordExpenseDialog
+                  currency={currency}
+                  cropOptions={data.cropOptions}
+                  cropPlantings={data.cropPlantings}
+                  livestockGroups={data.livestockGroups}
+                  workers={data.workers}
+                  suppliers={data.supplierOptions}
+                  parcels={data.parcels}
+                />
+              )}
             </CardHeader>
             <CardContent className="pt-5">
               {data.expenses.length === 0 ? (
@@ -372,17 +381,19 @@ async function CachedFinancesContent({
                       purchase.
                     </p>
                   </div>
-                  <RecordExpenseDialog
-                    currency={currency}
-                    cropOptions={data.cropOptions}
-                    cropPlantings={data.cropPlantings}
-                    livestockGroups={data.livestockGroups}
-                    workers={data.workers}
-                    suppliers={data.supplierOptions}
-                    parcels={data.parcels}
-                    buttonVariant="default"
-                    buttonLabel="Record first expense"
-                  />
+                  {canWriteFinances && (
+                    <RecordExpenseDialog
+                      currency={currency}
+                      cropOptions={data.cropOptions}
+                      cropPlantings={data.cropPlantings}
+                      livestockGroups={data.livestockGroups}
+                      workers={data.workers}
+                      suppliers={data.supplierOptions}
+                      parcels={data.parcels}
+                      buttonVariant="default"
+                      buttonLabel="Record first expense"
+                    />
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -407,9 +418,11 @@ async function CachedFinancesContent({
                         <th scope="col" className="py-2 pe-4 text-end">
                           Net amount
                         </th>
-                        <th scope="col" className="py-2 text-end">
-                          <span className="sr-only">Actions</span>
-                        </th>
+                        {canWriteFinances && (
+                          <th scope="col" className="py-2 text-end">
+                            <span className="sr-only">Actions</span>
+                          </th>
+                        )}
                       </tr>
                     </thead>
                     <tbody>
@@ -481,13 +494,21 @@ async function CachedFinancesContent({
                             )}
                           </td>
                           <td className="py-3 pe-4">
-                            <ExpenseStatusSelector
-                              expenseId={exp.id}
-                              currentStatus={exp.status}
-                            />
-                            <span className="sr-only">
-                              {plainLabel(expenseStatusLabels, exp.status)}
-                            </span>
+                            {canWriteFinances ? (
+                              <>
+                                <ExpenseStatusSelector
+                                  expenseId={exp.id}
+                                  currentStatus={exp.status}
+                                />
+                                <span className="sr-only">
+                                  {plainLabel(expenseStatusLabels, exp.status)}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-xs text-ink">
+                                {plainLabel(expenseStatusLabels, exp.status)}
+                              </span>
+                            )}
                           </td>
                           <td className="whitespace-nowrap py-3 pe-4 text-end">
                             <span className="font-medium tabular-nums text-ink-strong">
@@ -501,21 +522,23 @@ async function CachedFinancesContent({
                               </span>
                             )}
                           </td>
-                          <td className="py-3 text-end">
-                            <div className="inline-flex items-center gap-1">
-                              <EditExpenseDialog
-                                expense={exp}
-                                currency={currency}
-                                cropOptions={data.cropOptions}
-                                cropPlantings={data.cropPlantings}
-                                livestockGroups={data.livestockGroups}
-                                workers={data.workers}
-                                suppliers={data.supplierOptions}
-                                parcels={data.parcels}
-                              />
-                              <DeleteExpenseButton expenseId={exp.id} />
-                            </div>
-                          </td>
+                          {canWriteFinances && (
+                            <td className="py-3 text-end">
+                              <div className="inline-flex items-center gap-1">
+                                <EditExpenseDialog
+                                  expense={exp}
+                                  currency={currency}
+                                  cropOptions={data.cropOptions}
+                                  cropPlantings={data.cropPlantings}
+                                  livestockGroups={data.livestockGroups}
+                                  workers={data.workers}
+                                  suppliers={data.supplierOptions}
+                                  parcels={data.parcels}
+                                />
+                                <DeleteExpenseButton expenseId={exp.id} />
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -729,7 +752,7 @@ async function CachedFinancesContent({
                   kept separate from farm workers and contractors.
                 </CardDescription>
               </div>
-              <CreateSupplierDialog />
+              {canManageSuppliers && <CreateSupplierDialog />}
             </CardHeader>
             <CardContent className="pt-5">
               {data.suppliers.length === 0 ? (
@@ -743,10 +766,12 @@ async function CachedFinancesContent({
                       here, or add them on the fly when recording an expense.
                     </p>
                   </div>
-                  <CreateSupplierDialog
-                    buttonVariant="default"
-                    buttonLabel="Add first supplier"
-                  />
+                  {canManageSuppliers && (
+                    <CreateSupplierDialog
+                      buttonVariant="default"
+                      buttonLabel="Add first supplier"
+                    />
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -765,9 +790,11 @@ async function CachedFinancesContent({
                         <th scope="col" className="py-2 pe-4 text-start">
                           Status
                         </th>
-                        <th scope="col" className="py-2 text-end">
-                          <span className="sr-only">Change status</span>
-                        </th>
+                        {canManageSuppliers && (
+                          <th scope="col" className="py-2 text-end">
+                            <span className="sr-only">Change status</span>
+                          </th>
+                        )}
                       </tr>
                     </thead>
                     <tbody>
@@ -777,9 +804,12 @@ async function CachedFinancesContent({
                           className={`border-b border-line last:border-b-0 ${sup.isActive ? "" : "opacity-60"}`}
                         >
                           <td className="py-3 pe-4">
-                            <span className="font-medium text-ink-strong">
+                            <Link
+                              href={`/dashboard/${farm.id}/suppliers/${sup.id}`}
+                              className="font-medium text-ink-strong underline-offset-4 hover:underline"
+                            >
                               {sup.name}
-                            </span>
+                            </Link>
                             {sup.notes && (
                               <span className="block text-xs text-muted">
                                 {sup.notes}
@@ -800,12 +830,17 @@ async function CachedFinancesContent({
                           <td className="py-3 pe-4 text-xs text-ink">
                             {sup.isActive ? "Active" : "Inactive"}
                           </td>
-                          <td className="py-3 text-end">
-                            <SupplierStatusToggleButton
-                              supplierId={sup.id}
-                              isActive={sup.isActive}
-                            />
-                          </td>
+                          {canManageSuppliers && (
+                            <td className="py-3 text-end">
+                              <div className="inline-flex items-center gap-1.5">
+                                <EditSupplierDialog supplier={sup} />
+                                <SupplierStatusToggleButton
+                                  supplierId={sup.id}
+                                  isActive={sup.isActive}
+                                />
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createR2PresignedUploadUrl, isR2Configured } from "@/lib/r2";
-import { getActiveTenantContext } from "@/lib/tenant-context";
+import { requireAuthorizedFarmContext } from "@/lib/tenant-context";
+import { hasPermission } from "@/lib/permissions";
 import {
   DOCUMENT_FOLDERS,
   MAX_DIRECT_UPLOAD_BYTES,
@@ -15,8 +16,21 @@ import {
  */
 export async function POST(req: NextRequest) {
   try {
-    const { farm } = await getActiveTenantContext();
     const body = await req.json();
+    const requestedFarmId =
+      typeof body.farmId === "string" ? body.farmId.trim() : undefined;
+    const { farm, memberPermissions } =
+      await requireAuthorizedFarmContext(requestedFarmId);
+
+    if (
+      !hasPermission(memberPermissions, "storage:write") &&
+      !hasPermission(memberPermissions, "finances:write")
+    ) {
+      return NextResponse.json(
+        { error: "Forbidden: You do not have permission to upload receipts." },
+        { status: 403 }
+      );
+    }
 
     const filename = String(body.filename || "").trim().slice(0, 200);
     const folder = String(body.folder || "receipts") as DocumentFolder;
@@ -79,9 +93,12 @@ export async function POST(req: NextRequest) {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Presign failed" },
-      { status: 500 }
-    );
+    const message = err instanceof Error ? err.message : "Presign failed";
+    const status = message.startsWith("Unauthorized:")
+      ? message.includes("sign in")
+        ? 401
+        : 403
+      : 500;
+    return NextResponse.json({ error: message }, { status });
   }
 }

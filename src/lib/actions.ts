@@ -10,14 +10,11 @@ import {
   ACTIVE_USER_COOKIE,
   getActiveTenantContext,
   isDemoEnabled,
+  requireAuthorizedFarmContext,
 } from "./tenant-context";
-import {
-  uploadFarmObject,
-  confirmR2Upload,
-  deleteFarmObjectByUrl,
-} from "./r2";
+import { uploadFarmObject, confirmR2Upload, deleteFarmObjectByUrl } from "./r2";
 import { MAX_SERVER_UPLOAD_BYTES, formatBytes } from "./document-upload";
-import { getRolePermissions } from "./permissions";
+import { getRolePermissions, hasPermission } from "./permissions";
 import { getAppUrl, sendFarmInvitationEmail } from "./email";
 import {
   CROP_ACTIVITY_TYPES,
@@ -40,6 +37,11 @@ import {
 } from "./purchase-allocation";
 import { formatCurrency } from "./utils";
 
+function readRequestedFarmId(formData: FormData): string | undefined {
+  const raw = String(formData.get("farmId") || "").trim();
+  return raw || undefined;
+}
+
 function invalidateFarmCache(farmId: string) {
   updateTag(`farm-${farmId}`);
   updateTag(`farm-${farmId}-overview`);
@@ -47,6 +49,7 @@ function invalidateFarmCache(farmId: string) {
   updateTag(`farm-${farmId}-crops`);
   updateTag(`farm-${farmId}-livestock`);
   updateTag(`farm-${farmId}-identity`);
+  updateTag(`farm-${farmId}-suppliers`);
   updateTag(`farm-${farmId}-storage`);
   updateTag(`farm-${farmId}-finances`);
 }
@@ -1507,7 +1510,17 @@ async function resolvePurchaseLineDetails(params: {
 }
 
 export async function uploadReceiptAndCreatePurchaseAction(formData: FormData) {
-  const { farm, user } = await getActiveTenantContext();
+  const { farm, user, memberPermissions } = await requireAuthorizedFarmContext(
+    readRequestedFarmId(formData)
+  );
+  if (
+    !hasPermission(memberPermissions, "storage:write") &&
+    !hasPermission(memberPermissions, "finances:write")
+  ) {
+    throw new Error(
+      "Unauthorized: You do not have permission to record purchases."
+    );
+  }
 
   const resolvedSupplier = await resolvePurchaseSupplier(farm.id, formData);
   const vendorName = resolvedSupplier.vendorName;
@@ -1653,6 +1666,13 @@ export async function uploadReceiptAndCreatePurchaseAction(formData: FormData) {
   invalidateFarmCache(farm.id);
   revalidatePath(`/dashboard/${farm.id}/storage`);
   revalidatePath("/storage");
+  revalidatePath(`/dashboard/${farm.id}/suppliers`);
+  revalidatePath("/suppliers");
+  if (resolvedSupplier.supplierId) {
+    revalidatePath(
+      `/dashboard/${farm.id}/suppliers/${resolvedSupplier.supplierId}`
+    );
+  }
   revalidatePath(`/dashboard/${farm.id}/finances`);
   revalidatePath("/finances");
   revalidatePath("/");
@@ -1826,7 +1846,23 @@ export async function deletePurchaseLineItemAction(formData: FormData) {
 export async function deletePurchaseAction(
   formData: FormData
 ): Promise<{ status: "success" | "error"; message: string }> {
-  const { farm, memberRole } = await getActiveTenantContext();
+  let farm: { id: string };
+  let memberRole: string;
+  try {
+    const ctx = await requireAuthorizedFarmContext(
+      readRequestedFarmId(formData)
+    );
+    farm = ctx.farm;
+    memberRole = ctx.memberRole;
+  } catch (err) {
+    return {
+      status: "error",
+      message:
+        err instanceof Error
+          ? err.message
+          : "Unauthorized: You do not have access to this farm.",
+    };
+  }
 
   if (memberRole !== "owner" && memberRole !== "admin") {
     return {
@@ -1957,6 +1993,11 @@ export async function deletePurchaseAction(
   invalidateFarmCache(farm.id);
   revalidatePath(`/dashboard/${farm.id}/storage`);
   revalidatePath("/storage");
+  revalidatePath(`/dashboard/${farm.id}/suppliers`);
+  revalidatePath("/suppliers");
+  if (purchase.supplierId) {
+    revalidatePath(`/dashboard/${farm.id}/suppliers/${purchase.supplierId}`);
+  }
   revalidatePath(`/dashboard/${farm.id}/finances`);
   revalidatePath("/finances");
   revalidatePath(`/dashboard/${farm.id}/crops`);
@@ -2277,7 +2318,17 @@ export async function updateSaleStatusAction(
 // ============================================================================
 
 export async function recordDirectEntityExpenseAction(formData: FormData) {
-  const { farm, user } = await getActiveTenantContext();
+  const { farm, user, memberPermissions } = await requireAuthorizedFarmContext(
+    readRequestedFarmId(formData)
+  );
+  if (
+    !hasPermission(memberPermissions, "storage:write") &&
+    !hasPermission(memberPermissions, "finances:write")
+  ) {
+    throw new Error(
+      "Unauthorized: You do not have permission to record direct costs."
+    );
+  }
 
   const entityType = String(formData.get("entityType") || "").trim() as
     | "crop_planting"
@@ -2590,8 +2641,10 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
     revalidatePath(`/dashboard/${farm.id}/livestock/${prevLivestockGroupId}`);
   }
   revalidatePath(`/dashboard/${farm.id}/storage`);
+  revalidatePath(`/dashboard/${farm.id}/suppliers`);
   revalidatePath(`/dashboard/${farm.id}/finances`);
   revalidatePath("/storage");
+  revalidatePath("/suppliers");
   revalidatePath("/finances");
   revalidatePath("/");
 }
@@ -2924,7 +2977,17 @@ async function resolvePurchaseSupplier(
 }
 
 export async function createFarmSupplierAction(formData: FormData) {
-  const { farm } = await getActiveTenantContext();
+  const { farm, memberPermissions } = await requireAuthorizedFarmContext(
+    readRequestedFarmId(formData)
+  );
+  if (
+    !hasPermission(memberPermissions, "finances:write") &&
+    !hasPermission(memberPermissions, "storage:write")
+  ) {
+    throw new Error(
+      "Unauthorized: You do not have permission to manage suppliers."
+    );
+  }
 
   const name = String(formData.get("name") || "").trim();
   if (!name) {
@@ -2954,16 +3017,97 @@ export async function createFarmSupplierAction(formData: FormData) {
   revalidateExpensePaths(farm.id);
   revalidatePath(`/dashboard/${farm.id}/storage`);
   revalidatePath("/storage");
+  revalidatePath(`/dashboard/${farm.id}/suppliers/${supplierId}`);
   revalidatePath(`/dashboard/${farm.id}/crops`);
   revalidatePath(`/dashboard/${farm.id}/livestock`);
   return supplierId;
 }
 
+export async function updateFarmSupplierAction(formData: FormData) {
+  const { farm, memberPermissions } = await requireAuthorizedFarmContext(
+    readRequestedFarmId(formData)
+  );
+  if (
+    !hasPermission(memberPermissions, "finances:write") &&
+    !hasPermission(memberPermissions, "storage:write")
+  ) {
+    throw new Error(
+      "Unauthorized: You do not have permission to manage suppliers."
+    );
+  }
+
+  const supplierId = String(formData.get("supplierId") || "").trim();
+  const name = String(formData.get("name") || "").trim();
+  if (!supplierId) {
+    throw new Error("Supplier ID is required.");
+  }
+  if (!name) {
+    throw new Error("Supplier name is required.");
+  }
+
+  const [existing] = await db
+    .select({ id: schema.farmSuppliers.id })
+    .from(schema.farmSuppliers)
+    .where(
+      and(
+        eq(schema.farmSuppliers.id, supplierId),
+        eq(schema.farmSuppliers.farmId, farm.id)
+      )
+    )
+    .limit(1);
+
+  if (!existing) {
+    throw new Error("Supplier was not found.");
+  }
+
+  const category = normalizeSupplierCategory(
+    String(formData.get("category") || "other")
+  );
+  const phone = String(formData.get("phone") || "").trim();
+  const accountNumber = String(formData.get("accountNumber") || "").trim();
+  const notes = String(formData.get("notes") || "").trim();
+
+  await db
+    .update(schema.farmSuppliers)
+    .set({
+      name,
+      category,
+      phone: phone || null,
+      accountNumber: accountNumber || null,
+      notes: notes || null,
+    })
+    .where(
+      and(
+        eq(schema.farmSuppliers.id, supplierId),
+        eq(schema.farmSuppliers.farmId, farm.id)
+      )
+    );
+
+  invalidateFarmCache(farm.id);
+  revalidateExpensePaths(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/suppliers/${supplierId}`);
+  revalidatePath(`/dashboard/${farm.id}/storage`);
+  revalidatePath("/storage");
+  revalidatePath(`/dashboard/${farm.id}/crops`);
+  revalidatePath(`/dashboard/${farm.id}/livestock`);
+}
+
 export async function toggleFarmSupplierStatusAction(
   supplierId: string,
-  nextStatus: boolean
+  nextStatus: boolean,
+  farmId?: string
 ) {
-  const { farm } = await getActiveTenantContext();
+  const { farm, memberPermissions } = await requireAuthorizedFarmContext(
+    farmId
+  );
+  if (
+    !hasPermission(memberPermissions, "finances:write") &&
+    !hasPermission(memberPermissions, "storage:write")
+  ) {
+    throw new Error(
+      "Unauthorized: You do not have permission to manage suppliers."
+    );
+  }
   if (!supplierId) return;
 
   await db
@@ -2978,6 +3122,7 @@ export async function toggleFarmSupplierStatusAction(
 
   invalidateFarmCache(farm.id);
   revalidateExpensePaths(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/suppliers/${supplierId}`);
   revalidatePath(`/dashboard/${farm.id}/storage`);
   revalidatePath("/storage");
   revalidatePath(`/dashboard/${farm.id}/crops`);
@@ -2987,10 +3132,18 @@ export async function toggleFarmSupplierStatusAction(
 function revalidateExpensePaths(
   farmId: string,
   cropPlantingId?: string | null,
-  livestockGroupId?: string | null
+  livestockGroupId?: string | null,
+  supplierIds?: (string | null | undefined)[]
 ) {
   revalidatePath(`/dashboard/${farmId}/finances`);
   revalidatePath("/finances");
+  revalidatePath(`/dashboard/${farmId}/suppliers`);
+  revalidatePath("/suppliers");
+  for (const supplierId of new Set(
+    (supplierIds || []).filter((id): id is string => Boolean(id))
+  )) {
+    revalidatePath(`/dashboard/${farmId}/suppliers/${supplierId}`);
+  }
   revalidatePath(`/dashboard/${farmId}/parcels`);
   revalidatePath("/parcels");
   revalidatePath(`/dashboard/${farmId}`);
@@ -3288,7 +3441,14 @@ async function parseAndResolveFarmExpenseInput(
 }
 
 export async function createFarmExpenseAction(formData: FormData) {
-  const { farm, user } = await getActiveTenantContext();
+  const { farm, user, memberPermissions } = await requireAuthorizedFarmContext(
+    readRequestedFarmId(formData)
+  );
+  if (!hasPermission(memberPermissions, "finances:write")) {
+    throw new Error(
+      "Unauthorized: You do not have permission to record expenses."
+    );
+  }
   const resolved = await parseAndResolveFarmExpenseInput(farm.id, formData);
   const expenseId = `exp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
@@ -3303,12 +3463,20 @@ export async function createFarmExpenseAction(formData: FormData) {
   revalidateExpensePaths(
     farm.id,
     resolved.cropPlantingId,
-    resolved.livestockGroupId
+    resolved.livestockGroupId,
+    [resolved.supplierId]
   );
 }
 
 export async function updateFarmExpenseAction(formData: FormData) {
-  const { farm } = await getActiveTenantContext();
+  const { farm, memberPermissions } = await requireAuthorizedFarmContext(
+    readRequestedFarmId(formData)
+  );
+  if (!hasPermission(memberPermissions, "finances:write")) {
+    throw new Error(
+      "Unauthorized: You do not have permission to update expenses."
+    );
+  }
   const expenseId = String(formData.get("expenseId") || "").trim();
   if (!expenseId) {
     throw new Error("Expense ID is required.");
@@ -3317,6 +3485,7 @@ export async function updateFarmExpenseAction(formData: FormData) {
   const [existing] = await db
     .select({
       id: schema.farmExpenses.id,
+      supplierId: schema.farmExpenses.supplierId,
       cropPlantingId: schema.farmExpenses.cropPlantingId,
       livestockGroupId: schema.farmExpenses.livestockGroupId,
     })
@@ -3351,7 +3520,8 @@ export async function updateFarmExpenseAction(formData: FormData) {
   revalidateExpensePaths(
     farm.id,
     existing.cropPlantingId,
-    existing.livestockGroupId
+    existing.livestockGroupId,
+    [existing.supplierId, resolved.supplierId]
   );
   if (
     resolved.cropPlantingId &&
@@ -3369,14 +3539,23 @@ export async function updateFarmExpenseAction(formData: FormData) {
 
 export async function updateFarmExpenseStatusAction(
   expenseId: string,
-  status: "draft" | "unpaid" | "paid" | "cancelled"
+  status: "draft" | "unpaid" | "paid" | "cancelled",
+  farmId?: string
 ) {
-  const { farm } = await getActiveTenantContext();
+  const { farm, memberPermissions } = await requireAuthorizedFarmContext(
+    farmId
+  );
+  if (!hasPermission(memberPermissions, "finances:write")) {
+    throw new Error(
+      "Unauthorized: You do not have permission to update expenses."
+    );
+  }
   if (!expenseId || !EXPENSE_STATUS_SET.has(status)) return;
 
   const [existing] = await db
     .select({
       id: schema.farmExpenses.id,
+      supplierId: schema.farmExpenses.supplierId,
       cropPlantingId: schema.farmExpenses.cropPlantingId,
       livestockGroupId: schema.farmExpenses.livestockGroupId,
     })
@@ -3405,18 +3584,27 @@ export async function updateFarmExpenseStatusAction(
   revalidateExpensePaths(
     farm.id,
     existing.cropPlantingId,
-    existing.livestockGroupId
+    existing.livestockGroupId,
+    [existing.supplierId]
   );
 }
 
 export async function deleteFarmExpenseAction(formData: FormData) {
-  const { farm } = await getActiveTenantContext();
+  const { farm, memberPermissions } = await requireAuthorizedFarmContext(
+    readRequestedFarmId(formData)
+  );
+  if (!hasPermission(memberPermissions, "finances:write")) {
+    throw new Error(
+      "Unauthorized: You do not have permission to delete expenses."
+    );
+  }
   const expenseId = String(formData.get("expenseId") || "").trim();
   if (!expenseId) return;
 
   const [existing] = await db
     .select({
       id: schema.farmExpenses.id,
+      supplierId: schema.farmExpenses.supplierId,
       cropPlantingId: schema.farmExpenses.cropPlantingId,
       livestockGroupId: schema.farmExpenses.livestockGroupId,
     })
@@ -3444,7 +3632,8 @@ export async function deleteFarmExpenseAction(formData: FormData) {
   revalidateExpensePaths(
     farm.id,
     existing.cropPlantingId,
-    existing.livestockGroupId
+    existing.livestockGroupId,
+    [existing.supplierId]
   );
 }
 

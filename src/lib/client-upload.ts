@@ -15,6 +15,7 @@ export type DirectUploadResult =
 export async function uploadDocumentDirect(params: {
   file: File;
   folder: DocumentFolder;
+  farmId?: string;
 }): Promise<DirectUploadResult> {
   const contentType = resolveDocumentContentType(params.file.name, params.file.type);
   if (!contentType) {
@@ -27,6 +28,7 @@ export async function uploadDocumentDirect(params: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      farmId: params.farmId,
       filename: params.file.name,
       contentType,
       folder: params.folder,

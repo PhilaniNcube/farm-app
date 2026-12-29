@@ -1,9 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { useParams } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { valibotResolver } from "@hookform/resolvers/valibot";
-import { createFarmSupplierAction } from "@/lib/actions";
+import {
+  createFarmSupplierAction,
+  updateFarmSupplierAction,
+} from "@/lib/actions";
 import {
   FarmSupplierSchema,
   type FarmSupplierFormValues,
@@ -33,15 +37,35 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 
-export function FarmSupplierForm({ onSuccess }: { onSuccess?: () => void }) {
+export interface EditableFarmSupplier {
+  id: string;
+  name: string;
+  category: string;
+  phone: string | null;
+  accountNumber: string | null;
+  notes: string | null;
+}
+
+export function FarmSupplierForm({
+  initialSupplier,
+  onSuccess,
+}: {
+  initialSupplier?: EditableFarmSupplier;
+  onSuccess?: () => void;
+}) {
+  const params = useParams<{ tenant_id?: string }>();
+  const tenantId =
+    typeof params?.tenant_id === "string" ? params.tenant_id : undefined;
+  const isEditing = Boolean(initialSupplier);
   const form = useForm<FarmSupplierFormValues>({
     resolver: valibotResolver(FarmSupplierSchema),
     defaultValues: {
-      name: "",
-      category: "fuel_station",
-      phone: "",
-      accountNumber: "",
-      notes: "",
+      name: initialSupplier?.name || "",
+      category: (initialSupplier?.category ||
+        "fuel_station") as FarmSupplierFormValues["category"],
+      phone: initialSupplier?.phone || "",
+      accountNumber: initialSupplier?.accountNumber || "",
+      notes: initialSupplier?.notes || "",
     },
   });
 
@@ -51,17 +75,27 @@ export function FarmSupplierForm({ onSuccess }: { onSuccess?: () => void }) {
   >(async (_prevState, values) => {
     try {
       const formData = new FormData();
+      if (tenantId) {
+        formData.set("farmId", tenantId);
+      }
+      if (initialSupplier) {
+        formData.set("supplierId", initialSupplier.id);
+      }
       formData.set("name", values.name);
       formData.set("category", values.category);
       formData.set("phone", values.phone || "");
       formData.set("accountNumber", values.accountNumber || "");
       formData.set("notes", values.notes || "");
 
-      await createFarmSupplierAction(formData);
+      if (initialSupplier) {
+        await updateFarmSupplierAction(formData);
+      } else {
+        await createFarmSupplierAction(formData);
+      }
       onSuccess?.();
       return {
         status: "success",
-        message: "Supplier saved.",
+        message: isEditing ? "Supplier updated." : "Supplier saved.",
       };
     } catch (err) {
       return {
@@ -204,7 +238,13 @@ export function FarmSupplierForm({ onSuccess }: { onSuccess?: () => void }) {
 
       <DialogFooter>
         <Button type="submit" disabled={isPending}>
-          {isPending ? "Saving supplier..." : "Save supplier"}
+          {isPending
+            ? isEditing
+              ? "Saving changes..."
+              : "Saving supplier..."
+            : isEditing
+              ? "Save changes"
+              : "Save supplier"}
         </Button>
       </DialogFooter>
     </form>
