@@ -15,6 +15,7 @@ import {
   AddSaleLineDialog,
   DeleteExpenseButton,
   DeleteSaleLineButton,
+  EditExpenseDialog,
   ExpenseStatusSelector,
   RecordExpenseDialog,
   RecordSaleDialog,
@@ -398,7 +399,7 @@ async function CachedFinancesContent({
                           Net amount
                         </th>
                         <th scope="col" className="py-2 text-end">
-                          <span className="sr-only">Remove</span>
+                          <span className="sr-only">Actions</span>
                         </th>
                       </tr>
                     </thead>
@@ -463,6 +464,11 @@ async function CachedFinancesContent({
                                   {exp.linkedTargetLabel}
                                 </span>
                               ))}
+                            {exp.parcelName && !exp.cropPlantingId && (
+                              <span className="block text-muted">
+                                {exp.parcelName}
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 pe-4">
                             <ExpenseStatusSelector
@@ -486,7 +492,18 @@ async function CachedFinancesContent({
                             )}
                           </td>
                           <td className="py-3 text-end">
-                            <DeleteExpenseButton expenseId={exp.id} />
+                            <div className="inline-flex items-center gap-1">
+                              <EditExpenseDialog
+                                expense={exp}
+                                currency={currency}
+                                cropOptions={data.cropOptions}
+                                cropPlantings={data.cropPlantings}
+                                livestockGroups={data.livestockGroups}
+                                workers={data.workers}
+                                parcels={data.parcels}
+                              />
+                              <DeleteExpenseButton expenseId={exp.id} />
+                            </div>
                           </td>
                         </tr>
                       ))}

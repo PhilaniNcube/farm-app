@@ -154,18 +154,49 @@ export async function getCachedFarmOverview(farmId: string) {
 export async function getCachedLandParcels(farmId: string) {
   "use cache";
   cacheLife("minutes");
-  cacheTag(`farm-${farmId}`, `farm-${farmId}-parcels`);
+  cacheTag(`farm-${farmId}`, `farm-${farmId}-parcels`, `farm-${farmId}-finances`);
 
   await ensureSeeded();
 
-  const [parcels, plantings, crops, livestock] = await Promise.all([
-    db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
-    db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
-    db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
-    db.select().from(schema.livestockGroups).where(eq(schema.livestockGroups.farmId, farmId)),
-  ]);
+  const [parcels, plantings, crops, livestock, farmExpenses, farmWorkers] =
+    await Promise.all([
+      db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
+      db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
+      db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
+      db.select().from(schema.livestockGroups).where(eq(schema.livestockGroups.farmId, farmId)),
+      db
+        .select()
+        .from(schema.farmExpenses)
+        .where(eq(schema.farmExpenses.farmId, farmId))
+        .orderBy(
+          desc(schema.farmExpenses.expenseDate),
+          desc(schema.farmExpenses.createdAt)
+        ),
+      db.select().from(schema.farmWorkers).where(eq(schema.farmWorkers.farmId, farmId)),
+    ]);
 
-  return parcels.map((parcel) => {
+  const workerById = new Map(farmWorkers.map((w) => [w.id, w]));
+  const { cropOptions, cropPlantingOptions, livestockOptions } =
+    buildCropAndAnimalOptions(crops, plantings, parcels, livestock);
+
+  const workerOptions = farmWorkers
+    .filter((w) => w.isActive)
+    .map((w) => {
+      const name = [w.firstName, w.lastName].filter(Boolean).join(" ");
+      return {
+        id: w.id,
+        name,
+        workerType: w.workerType,
+        label: w.organizationName ? `${name} (${w.organizationName})` : name,
+      };
+    });
+
+  const parcelOptions = parcels.map((p) => ({
+    id: p.id,
+    label: p.code ? `${p.name} (${p.code})` : p.name,
+  }));
+
+  const enrichedParcels = parcels.map((parcel) => {
     const parentParcel = parcels.find((p) => p.id === parcel.parentParcelId);
     const parcelPlantings = plantings
       .filter((plt) => plt.landParcelId === parcel.id)
@@ -176,14 +207,42 @@ export async function getCachedLandParcels(farmId: string) {
     const parcelLivestock = livestock.filter(
       (l) => l.currentParcelId === parcel.id && l.status === "active"
     );
+    const parcelExpenses = farmExpenses
+      .filter((exp) => exp.landParcelId === parcel.id)
+      .map((exp) => {
+        const worker = exp.workerId ? workerById.get(exp.workerId) : undefined;
+        return {
+          ...exp,
+          workerName: worker
+            ? [worker.firstName, worker.lastName].filter(Boolean).join(" ")
+            : null,
+          isCancelled: exp.status === "cancelled",
+        };
+      });
+    const expensesTotalNet = roundCurrency(
+      parcelExpenses
+        .filter((e) => !e.isCancelled)
+        .reduce((acc, e) => acc + (e.amountNet || 0), 0)
+    );
 
     return {
       ...parcel,
       parentParcelName: parentParcel?.name || null,
       plantings: parcelPlantings,
       activeLivestock: parcelLivestock,
+      expenses: parcelExpenses,
+      expensesTotalNet,
     };
   });
+
+  return {
+    parcels: enrichedParcels,
+    cropOptions,
+    cropPlantings: cropPlantingOptions,
+    livestockGroups: livestockOptions,
+    workers: workerOptions,
+    parcelOptions,
+  };
 }
 
 export async function getCachedCropsAndPlantings(farmId: string) {
@@ -621,6 +680,7 @@ function buildCropAndAnimalOptions(
     identifier: string;
     species: string;
     currentHeadCount: number;
+    currentParcelId: string | null;
   }[]
 ) {
   const seenCropNames = new Set<string>();
@@ -640,6 +700,7 @@ function buildCropAndAnimalOptions(
       id: p.id,
       label: `${crop?.commonName || "Crop"} (${parcel?.name || "Field"} - ${p.seasonIdentifier})`,
       cropCatalogId: p.cropCatalogId,
+      landParcelId: p.landParcelId,
     };
   });
 
@@ -647,6 +708,7 @@ function buildCropAndAnimalOptions(
     id: g.id,
     label: `${g.identifier} (${speciesLabels[g.species] || g.species}, ${g.currentHeadCount} head)`,
     species: g.species,
+    currentParcelId: g.currentParcelId,
   }));
 
   return { cropOptions, cropPlantingOptions, livestockOptions };
@@ -889,8 +951,7 @@ export async function getCachedFarmFinances(farmId: string) {
     return {
       ...exp,
       unitLabel,
-      linkedTargetLabel:
-        plantingOpt?.label || livestockOpt?.label || parcelLabel || null,
+      linkedTargetLabel: plantingOpt?.label || livestockOpt?.label || null,
       parcelName: parcelLabel,
       workerName: worker
         ? [worker.firstName, worker.lastName].filter(Boolean).join(" ")
@@ -1593,6 +1654,24 @@ export async function getCachedCropPlantingDetail(
     livestockGroups: allLivestockGroups,
   });
 
+  const { cropOptions, cropPlantingOptions, livestockOptions } =
+    buildCropAndAnimalOptions(catalog, allPlantings, parcels, allLivestockGroups);
+  const workerOptions = workers
+    .filter((w) => w.isActive)
+    .map((w) => {
+      const name = [w.firstName, w.lastName].filter(Boolean).join(" ");
+      return {
+        id: w.id,
+        name,
+        workerType: w.workerType,
+        label: w.organizationName ? `${name} (${w.organizationName})` : name,
+      };
+    });
+  const parcelOptions = parcels.map((p) => ({
+    id: p.id,
+    label: p.code ? `${p.name} (${p.code})` : p.name,
+  }));
+
   return {
     planting,
     crop,
@@ -1617,6 +1696,11 @@ export async function getCachedCropPlantingDetail(
       costPerHectare,
     },
     workers: workers.filter((w) => w.isActive),
+    workerOptions,
+    parcelOptions,
+    cropOptions,
+    cropPlantings: cropPlantingOptions,
+    livestockGroups: livestockOptions,
     inventoryBatches,
     chemicalBatches,
     ...mappingOptions,
@@ -1990,6 +2074,24 @@ export async function getCachedLivestockGroupDetail(
     livestockGroups: allGroups,
   });
 
+  const { cropOptions, cropPlantingOptions, livestockOptions } =
+    buildCropAndAnimalOptions(catalog, allPlantings, parcels, allGroups);
+  const workerOptions = workers
+    .filter((w) => w.isActive)
+    .map((w) => {
+      const name = [w.firstName, w.lastName].filter(Boolean).join(" ");
+      return {
+        id: w.id,
+        name,
+        workerType: w.workerType,
+        label: w.organizationName ? `${name} (${w.organizationName})` : name,
+      };
+    });
+  const parcelOptions = parcels.map((p) => ({
+    id: p.id,
+    label: p.code ? `${p.name} (${p.code})` : p.name,
+  }));
+
   return {
     group,
     parcel,
@@ -2020,7 +2122,12 @@ export async function getCachedLivestockGroupDetail(
       costPerHead,
     },
     parcels,
+    parcelOptions,
     workers: workers.filter((w) => w.isActive),
+    workerOptions,
+    cropOptions,
+    cropPlantings: cropPlantingOptions,
+    livestockGroups: livestockOptions,
     vetBatches,
     ...mappingOptions,
   };

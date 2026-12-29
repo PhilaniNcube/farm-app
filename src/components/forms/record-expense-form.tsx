@@ -3,7 +3,10 @@
 import * as React from "react";
 import { useForm, Controller, useWatch } from "react-hook-form";
 import { valibotResolver } from "@hookform/resolvers/valibot";
-import { createFarmExpenseAction } from "@/lib/actions";
+import {
+  createFarmExpenseAction,
+  updateFarmExpenseAction,
+} from "@/lib/actions";
 import {
   RecordExpenseSchema,
   type RecordExpenseFormValues,
@@ -16,6 +19,7 @@ import {
   expenseCategoryLabels,
   plainLabel,
   speciesLabels,
+  type ExpenseCategory,
 } from "@/lib/labels";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -37,6 +41,26 @@ import {
 } from "@/components/ui/field";
 import { formatCurrency } from "@/lib/utils";
 
+export interface EditableFarmExpense {
+  id: string;
+  expenseDate: string;
+  category: string;
+  description: string;
+  payeeName: string;
+  workerId: string | null;
+  amountNet: number;
+  taxRate: number;
+  paymentMethod: string | null;
+  status: "draft" | "unpaid" | "paid" | "cancelled";
+  referenceNumber: string | null;
+  notes: string | null;
+  landParcelId: string | null;
+  cropCatalogId: string | null;
+  cropPlantingId: string | null;
+  livestockSpecies: string | null;
+  livestockGroupId: string | null;
+}
+
 interface RecordExpenseFormProps {
   currency?: string;
   cropOptions?: { id: string; label: string }[];
@@ -44,11 +68,13 @@ interface RecordExpenseFormProps {
     id: string;
     label: string;
     cropCatalogId?: string;
+    landParcelId?: string;
   }[];
   livestockGroups?: {
     id: string;
     label: string;
     species?: string;
+    currentParcelId?: string | null;
   }[];
   workers?: {
     id: string;
@@ -57,6 +83,13 @@ interface RecordExpenseFormProps {
     label: string;
   }[];
   parcels?: { id: string; label: string }[];
+  defaultLandParcelId?: string;
+  defaultEnterpriseType?: "none" | "crop" | "livestock";
+  defaultCropCatalogId?: string;
+  defaultCropPlantingId?: string;
+  defaultLivestockSpecies?: string;
+  defaultLivestockGroupId?: string;
+  initialExpense?: EditableFarmExpense;
   onSuccess?: () => void;
 }
 
@@ -67,36 +100,67 @@ export function RecordExpenseForm({
   livestockGroups = [],
   workers = [],
   parcels = [],
+  defaultLandParcelId,
+  defaultEnterpriseType,
+  defaultCropCatalogId,
+  defaultCropPlantingId,
+  defaultLivestockSpecies,
+  defaultLivestockGroupId,
+  initialExpense,
   onSuccess,
 }: RecordExpenseFormProps) {
   const todayStr = React.useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const isEditing = Boolean(initialExpense);
+
+  const initialEnterpriseType: "none" | "crop" | "livestock" = initialExpense
+    ? initialExpense.cropPlantingId || initialExpense.cropCatalogId
+      ? "crop"
+      : initialExpense.livestockGroupId || initialExpense.livestockSpecies
+        ? "livestock"
+        : "none"
+    : defaultEnterpriseType ??
+      (defaultCropPlantingId || defaultCropCatalogId
+        ? "crop"
+        : defaultLivestockGroupId || defaultLivestockSpecies
+          ? "livestock"
+          : "none");
 
   const form = useForm<RecordExpenseFormValues>({
     resolver: valibotResolver(RecordExpenseSchema),
     defaultValues: {
-      category: "seasonal_labor",
-      description: "",
-      workerId: "none",
-      payeeName: "",
-      expenseDate: todayStr,
-      amountNet: "",
-      taxRate: "0",
-      paymentMethod: "Cash",
-      status: "paid",
-      referenceNumber: "",
-      notes: "",
-      allocationScope: "farm_overhead",
-      landParcelId: "none",
-      cropCatalogId: "none",
-      cropPlantingId: "none",
-      livestockSpecies: "none",
-      livestockGroupId: "none",
+      category: (initialExpense?.category ||
+        "seasonal_labor") as ExpenseCategory,
+      description: initialExpense?.description || "",
+      workerId: initialExpense?.workerId || "none",
+      payeeName: initialExpense?.payeeName || "",
+      expenseDate: initialExpense?.expenseDate || todayStr,
+      amountNet: initialExpense ? String(initialExpense.amountNet) : "",
+      taxRate: initialExpense
+        ? initialExpense.taxRate > 0
+          ? String(initialExpense.taxRate)
+          : "0"
+        : "0",
+      paymentMethod: initialExpense?.paymentMethod || "Cash",
+      status: initialExpense?.status || "paid",
+      referenceNumber: initialExpense?.referenceNumber || "",
+      notes: initialExpense?.notes || "",
+      landParcelId:
+        initialExpense?.landParcelId || defaultLandParcelId || "none",
+      enterpriseType: initialEnterpriseType,
+      cropCatalogId:
+        initialExpense?.cropCatalogId || defaultCropCatalogId || "none",
+      cropPlantingId:
+        initialExpense?.cropPlantingId || defaultCropPlantingId || "none",
+      livestockSpecies:
+        initialExpense?.livestockSpecies || defaultLivestockSpecies || "none",
+      livestockGroupId:
+        initialExpense?.livestockGroupId || defaultLivestockGroupId || "none",
     },
   });
 
-  const allocationScope = useWatch({
+  const enterpriseType = useWatch({
     control: form.control,
-    name: "allocationScope",
+    name: "enterpriseType",
   });
   const amountNetWatch =
     parseFloat(useWatch({ control: form.control, name: "amountNet" }) || "0") ||
@@ -114,6 +178,9 @@ export function RecordExpenseForm({
   >(async (_prevState, values) => {
     try {
       const formData = new FormData();
+      if (initialExpense) {
+        formData.set("expenseId", initialExpense.id);
+      }
       formData.set("category", values.category);
       formData.set("description", values.description);
       formData.set("workerId", values.workerId || "none");
@@ -125,24 +192,28 @@ export function RecordExpenseForm({
       formData.set("status", values.status);
       formData.set("referenceNumber", values.referenceNumber || "");
       formData.set("notes", values.notes || "");
-      formData.set("allocationScope", values.allocationScope);
       formData.set("landParcelId", values.landParcelId || "none");
+      formData.set("enterpriseType", values.enterpriseType);
       formData.set("cropCatalogId", values.cropCatalogId || "none");
       formData.set("cropPlantingId", values.cropPlantingId || "none");
       formData.set("livestockSpecies", values.livestockSpecies || "none");
       formData.set("livestockGroupId", values.livestockGroupId || "none");
 
-      await createFarmExpenseAction(formData);
+      if (initialExpense) {
+        await updateFarmExpenseAction(formData);
+      } else {
+        await createFarmExpenseAction(formData);
+      }
       onSuccess?.();
       return {
         status: "success",
-        message: "Expense saved.",
+        message: isEditing ? "Expense updated." : "Expense saved.",
       };
     } catch (err) {
       return {
         status: "error",
         message:
-          err instanceof Error ? err.message : "Could not record the expense.",
+          err instanceof Error ? err.message : "Could not save the expense.",
       };
     }
   }, initialFormActionState);
@@ -153,31 +224,29 @@ export function RecordExpenseForm({
     });
   }
 
-  function handleScopeChange(
-    nextScope: "farm_overhead" | "land_parcel" | "crop" | "livestock"
-  ) {
-    form.setValue("allocationScope", nextScope, { shouldValidate: false });
+  function handleEnterpriseTypeChange(nextType: "none" | "crop" | "livestock") {
+    form.setValue("enterpriseType", nextType, { shouldValidate: false });
     form.clearErrors([
-      "landParcelId",
       "cropCatalogId",
       "cropPlantingId",
       "livestockSpecies",
       "livestockGroupId",
     ]);
 
-    if (nextScope !== "land_parcel") {
-      form.setValue("landParcelId", "none");
-    }
-    if (nextScope !== "crop") {
+    if (nextType !== "crop") {
       form.setValue("cropCatalogId", "none");
       form.setValue("cropPlantingId", "none");
-    } else if (cropOptions.length > 0) {
+    } else if (
+      form.getValues("cropCatalogId") === "none" &&
+      cropOptions.length > 0
+    ) {
       form.setValue("cropCatalogId", cropOptions[0].id);
     }
-    if (nextScope !== "livestock") {
+
+    if (nextType !== "livestock") {
       form.setValue("livestockSpecies", "none");
       form.setValue("livestockGroupId", "none");
-    } else {
+    } else if (form.getValues("livestockSpecies") === "none") {
       form.setValue("livestockSpecies", "cattle");
     }
   }
@@ -426,6 +495,9 @@ export function RecordExpenseForm({
                     <SelectItem value="paid">Paid</SelectItem>
                     <SelectItem value="unpaid">Unpaid</SelectItem>
                     <SelectItem value="draft">Draft</SelectItem>
+                    {isEditing && (
+                      <SelectItem value="cancelled">Cancelled</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
                 {fieldState.invalid && (
@@ -437,75 +509,74 @@ export function RecordExpenseForm({
         </div>
 
         <div className="space-y-3 border border-line bg-surface p-3">
-          <Controller
-            name="allocationScope"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="exp-allocationScope">Charge to</FieldLabel>
-                <Select
-                  value={field.value}
-                  onValueChange={(val) =>
-                    handleScopeChange(
-                      val as
-                        | "farm_overhead"
-                        | "land_parcel"
-                        | "crop"
-                        | "livestock"
-                    )
-                  }
-                  name={field.name}
-                >
-                  <SelectTrigger id="exp-allocationScope">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="farm_overhead">
-                      General farm overhead
-                    </SelectItem>
-                    <SelectItem value="land_parcel">
-                      Specific field or camp
-                    </SelectItem>
-                    <SelectItem value="crop">Crop / planting</SelectItem>
-                    <SelectItem value="livestock">Animal / group</SelectItem>
-                  </SelectContent>
-                </Select>
-                {fieldState.invalid && (
-                  <FieldError errors={[fieldState.error]} />
-                )}
-              </Field>
-            )}
-          />
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-ink-strong">
+              Optional links
+            </p>
+            <p className="text-xs text-muted">
+              Leave blank for general farm overhead, or link to a field/camp,
+              crop, or livestock.
+            </p>
+          </div>
 
-          {allocationScope === "land_parcel" && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Controller
               name="landParcelId"
               control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
+              render={({ field }) => (
+                <Field>
                   <FieldLabel htmlFor="exp-landParcelId">
-                    Field or camp
+                    Field or camp (optional)
                   </FieldLabel>
                   <Select
                     value={field.value || "none"}
                     onValueChange={field.onChange}
                     name={field.name}
                   >
-                    <SelectTrigger
-                      id="exp-landParcelId"
-                      aria-invalid={fieldState.invalid}
-                    >
-                      <SelectValue placeholder="Choose a field or camp" />
+                    <SelectTrigger id="exp-landParcelId">
+                      <SelectValue placeholder="None (farm-wide)" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">
-                        Choose a field or camp
-                      </SelectItem>
+                      <SelectItem value="none">None (farm-wide)</SelectItem>
                       {parcels.map((p) => (
                         <SelectItem key={p.id} value={p.id}>
                           {p.label}
                         </SelectItem>
                       ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            />
+
+            <Controller
+              name="enterpriseType"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="exp-enterpriseType">
+                    Crop or livestock (optional)
+                  </FieldLabel>
+                  <Select
+                    value={field.value}
+                    onValueChange={(val) =>
+                      handleEnterpriseTypeChange(
+                        val as "none" | "crop" | "livestock"
+                      )
+                    }
+                    name={field.name}
+                  >
+                    <SelectTrigger id="exp-enterpriseType">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">
+                        None (general farm overhead)
+                      </SelectItem>
+                      <SelectItem value="crop">Crop / planting</SelectItem>
+                      <SelectItem value="livestock">
+                        Animal / livestock
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                   {fieldState.invalid && (
@@ -514,9 +585,9 @@ export function RecordExpenseForm({
                 </Field>
               )}
             />
-          )}
+          </div>
 
-          {allocationScope === "crop" && (
+          {enterpriseType === "crop" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Controller
                 name="cropCatalogId"
@@ -573,6 +644,12 @@ export function RecordExpenseForm({
                               matched.cropCatalogId
                             );
                           }
+                          if (
+                            matched?.landParcelId &&
+                            form.getValues("landParcelId") === "none"
+                          ) {
+                            form.setValue("landParcelId", matched.landParcelId);
+                          }
                         }}
                         name={field.name}
                       >
@@ -597,7 +674,7 @@ export function RecordExpenseForm({
             </div>
           )}
 
-          {allocationScope === "livestock" && (
+          {enterpriseType === "livestock" && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Controller
                 name="livestockSpecies"
@@ -652,6 +729,15 @@ export function RecordExpenseForm({
                           );
                           if (matched?.species) {
                             form.setValue("livestockSpecies", matched.species);
+                          }
+                          if (
+                            matched?.currentParcelId &&
+                            form.getValues("landParcelId") === "none"
+                          ) {
+                            form.setValue(
+                              "landParcelId",
+                              matched.currentParcelId
+                            );
                           }
                         }}
                         name={field.name}
@@ -740,7 +826,13 @@ export function RecordExpenseForm({
 
       <DialogFooter>
         <Button type="submit" disabled={isPending}>
-          {isPending ? "Saving expense..." : "Save expense"}
+          {isPending
+            ? isEditing
+              ? "Saving changes..."
+              : "Saving expense..."
+            : isEditing
+              ? "Save changes"
+              : "Save expense"}
         </Button>
       </DialogFooter>
     </form>

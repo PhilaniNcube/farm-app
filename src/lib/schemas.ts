@@ -843,14 +843,17 @@ export const RecordExpenseSchema = v.pipe(
       v.trim(),
       v.nonEmpty("Payment method is required.")
     ),
-    status: v.picklist(["paid", "unpaid", "draft"], "Choose a status."),
+    status: v.picklist(
+      ["paid", "unpaid", "draft", "cancelled"],
+      "Choose a status."
+    ),
     referenceNumber: v.pipe(v.string(), v.trim()),
     notes: v.pipe(v.string(), v.trim()),
-    allocationScope: v.picklist(
-      ["farm_overhead", "land_parcel", "crop", "livestock"],
-      "Choose where to charge this cost."
-    ),
     landParcelId: v.string(),
+    enterpriseType: v.picklist(
+      ["none", "crop", "livestock"],
+      "Choose how to charge this cost."
+    ),
     cropCatalogId: v.string(),
     cropPlantingId: v.string(),
     livestockSpecies: v.string(),
@@ -859,16 +862,7 @@ export const RecordExpenseSchema = v.pipe(
   v.forward(
     v.check(
       (val) =>
-        val.allocationScope !== "land_parcel" ||
-        (val.landParcelId.trim().length > 0 && val.landParcelId !== "none"),
-      "Choose a field or camp."
-    ),
-    ["landParcelId"]
-  ),
-  v.forward(
-    v.check(
-      (val) =>
-        val.allocationScope !== "crop" ||
+        val.enterpriseType !== "crop" ||
         (val.cropCatalogId.trim().length > 0 && val.cropCatalogId !== "none") ||
         (val.cropPlantingId.trim().length > 0 && val.cropPlantingId !== "none"),
       "Choose a crop or planting."
@@ -878,7 +872,7 @@ export const RecordExpenseSchema = v.pipe(
   v.forward(
     v.check(
       (val) =>
-        val.allocationScope !== "livestock" ||
+        val.enterpriseType !== "livestock" ||
         (val.livestockSpecies.trim().length > 0 &&
           val.livestockSpecies !== "none") ||
         (val.livestockGroupId.trim().length > 0 &&

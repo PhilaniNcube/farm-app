@@ -25,6 +25,7 @@ import { DeletePurchaseLineButton } from "@/components/delete-purchase-line-butt
 import {
   DeleteExpenseButton,
   DeleteSaleLineButton,
+  RecordExpenseDialog,
 } from "@/components/finance-dialogs";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/utils";
 import {
@@ -411,14 +412,28 @@ async function CachedLivestockGroupDetailContent({
               labor or machinery charges for this animal or group.
             </CardDescription>
           </div>
-          <RecordDirectExpenseDialog
-            entityType="livestock_group"
-            entityId={group.id}
-            entityLabel={groupLabel}
-            currency={currency}
-            existingPurchases={data.existingPurchases}
-            mappablePurchaseLines={data.mappablePurchaseLines}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <RecordExpenseDialog
+              currency={currency}
+              cropOptions={data.cropOptions}
+              cropPlantings={data.cropPlantings}
+              livestockGroups={data.livestockGroups}
+              workers={data.workerOptions}
+              parcels={data.parcelOptions}
+              defaultEnterpriseType="livestock"
+              defaultLivestockSpecies={group.species}
+              defaultLivestockGroupId={group.id}
+              defaultLandParcelId={group.currentParcelId || undefined}
+            />
+            <RecordDirectExpenseDialog
+              entityType="livestock_group"
+              entityId={group.id}
+              entityLabel={groupLabel}
+              currency={currency}
+              existingPurchases={data.existingPurchases}
+              mappablePurchaseLines={data.mappablePurchaseLines}
+            />
+          </div>
         </CardHeader>
         <CardContent className="space-y-6 pt-5">
           {!hasAnyExpenses ? (

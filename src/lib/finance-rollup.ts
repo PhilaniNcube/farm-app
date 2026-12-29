@@ -280,7 +280,9 @@ export function computeFarmFinances(
     if (livestockGroupId) {
       const l = livestockById.get(livestockGroupId);
       if (l) {
-        return `${l.identifier} (${speciesLabels[l.species] || l.species})`;
+        const base = `${l.identifier} (${speciesLabels[l.species] || l.species})`;
+        const parcel = landParcelId ? parcelById.get(landParcelId) : undefined;
+        return parcel ? `${base} · ${parcel.name}` : base;
       }
     }
     if (landParcelId) {

@@ -12,8 +12,13 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ParcelCreateDialog } from "@/components/parcel-create-dialog";
 import { EditParcelDialog } from "@/components/edit-parcel-dialog";
-import { formatNumber, plural } from "@/lib/utils";
 import {
+  DeleteExpenseButton,
+  RecordExpenseDialog,
+} from "@/components/finance-dialogs";
+import { formatCurrency, formatDate, formatNumber, plural } from "@/lib/utils";
+import {
+  expenseCategoryLabels,
   parcelTypeLabels,
   plainLabel,
   plantingStatusLabels,
@@ -40,8 +45,16 @@ async function CachedParcelsContent({
   const resolvedParams = (await params) || ({} as { tenant_id?: string });
   const tenant_id = resolvedParams.tenant_id;
   const { farm } = await getActiveTenantContext(tenant_id);
-  const parcels = await getCachedLandParcels(farm.id);
+  const {
+    parcels,
+    cropOptions,
+    cropPlantings,
+    livestockGroups,
+    workers,
+    parcelOptions,
+  } = await getCachedLandParcels(farm.id);
 
+  const currency = farm.currency || "ZAR";
   const totalArea = parcels.reduce((sum, p) => sum + (p.areaHectares || 0), 0);
 
   return (
@@ -172,16 +185,27 @@ async function CachedParcelsContent({
                       </p>
                     )}
                   </div>
-                  <EditParcelDialog
-                    parcel={parcel}
-                    existingParcels={parcels
-                      .filter((p) => p.id !== parcel.id)
-                      .map((p) => ({
-                        id: p.id,
-                        name: p.name,
-                        code: p.code,
-                      }))}
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <RecordExpenseDialog
+                      currency={currency}
+                      cropOptions={cropOptions}
+                      cropPlantings={cropPlantings}
+                      livestockGroups={livestockGroups}
+                      workers={workers}
+                      parcels={parcelOptions}
+                      defaultLandParcelId={parcel.id}
+                    />
+                    <EditParcelDialog
+                      parcel={parcel}
+                      existingParcels={parcels
+                        .filter((p) => p.id !== parcel.id)
+                        .map((p) => ({
+                          id: p.id,
+                          name: p.name,
+                          code: p.code,
+                        }))}
+                    />
+                  </div>
                 </CardHeader>
 
                 <CardContent className="space-y-4 text-xs">
@@ -244,6 +268,44 @@ async function CachedParcelsContent({
                             <span className="shrink-0 font-medium tabular-nums text-ink-strong">
                               {formatNumber(lvs.currentHeadCount, 0)} animals
                             </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {parcel.expenses.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-baseline justify-between gap-4">
+                        <h3 className="font-semibold text-ink-strong">
+                          Expenses ({parcel.expenses.length})
+                        </h3>
+                        <span className="tabular-nums font-medium text-ink-strong">
+                          {formatCurrency(parcel.expensesTotalNet, currency)} net
+                        </span>
+                      </div>
+                      <ul className="divide-y divide-line border-t border-line">
+                        {parcel.expenses.map((exp) => (
+                          <li
+                            key={exp.id}
+                            className={`flex items-center justify-between gap-3 py-2 ${exp.isCancelled ? "opacity-50" : ""}`}
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <span className="block font-medium text-ink-strong">
+                                {exp.description}
+                              </span>
+                              <span className="block text-muted">
+                                {formatDate(exp.expenseDate)} ·{" "}
+                                {plainLabel(expenseCategoryLabels, exp.category)}{" "}
+                                · {exp.payeeName}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <span className="font-medium tabular-nums text-ink-strong">
+                                {formatCurrency(exp.amountNet, currency)}
+                              </span>
+                              <DeleteExpenseButton expenseId={exp.id} />
+                            </div>
                           </li>
                         ))}
                       </ul>

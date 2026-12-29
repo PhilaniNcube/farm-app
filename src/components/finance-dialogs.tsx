@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2, Receipt, Wallet } from "lucide-react";
+import { Pencil, Plus, Trash2, Receipt, Wallet } from "lucide-react";
 import {
   deleteFarmExpenseAction,
   deleteSaleLineItemAction,
@@ -9,7 +9,10 @@ import {
   updateSaleStatusAction,
 } from "@/lib/actions";
 import { RecordSaleForm } from "@/components/forms/record-sale-form";
-import { RecordExpenseForm } from "@/components/forms/record-expense-form";
+import {
+  RecordExpenseForm,
+  type EditableFarmExpense,
+} from "@/components/forms/record-expense-form";
 import { AddSaleLineForm } from "@/components/forms/add-sale-line-form";
 import { Button } from "@/components/ui/button";
 import {
@@ -205,6 +208,12 @@ export function RecordExpenseDialog({
   livestockGroups = [],
   workers = [],
   parcels = [],
+  defaultLandParcelId,
+  defaultEnterpriseType,
+  defaultCropCatalogId,
+  defaultCropPlantingId,
+  defaultLivestockSpecies,
+  defaultLivestockGroupId,
   buttonVariant = "outline",
   buttonSize = "sm",
   buttonLabel = "Record expense",
@@ -215,11 +224,13 @@ export function RecordExpenseDialog({
     id: string;
     label: string;
     cropCatalogId?: string;
+    landParcelId?: string;
   }[];
   livestockGroups?: {
     id: string;
     label: string;
     species?: string;
+    currentParcelId?: string | null;
   }[];
   workers?: {
     id: string;
@@ -228,6 +239,12 @@ export function RecordExpenseDialog({
     label: string;
   }[];
   parcels?: { id: string; label: string }[];
+  defaultLandParcelId?: string;
+  defaultEnterpriseType?: "none" | "crop" | "livestock";
+  defaultCropCatalogId?: string;
+  defaultCropPlantingId?: string;
+  defaultLivestockSpecies?: string;
+  defaultLivestockGroupId?: string;
   buttonVariant?: "default" | "outline" | "secondary" | "ghost";
   buttonSize?: "default" | "sm" | "lg" | "icon";
   buttonLabel?: string;
@@ -247,7 +264,8 @@ export function RecordExpenseDialog({
           <DialogTitle>Record a general expense</DialogTitle>
           <DialogDescription>
             Log seasonal labor, land clearing, ad-hoc contractor jobs, repairs
-            or overhead without creating a supplier purchase invoice.
+            or overhead, and optionally link it to a field/camp, crop or
+            livestock.
           </DialogDescription>
         </DialogHeader>
         <RecordExpenseForm
@@ -257,6 +275,81 @@ export function RecordExpenseDialog({
           livestockGroups={livestockGroups}
           workers={workers}
           parcels={parcels}
+          defaultLandParcelId={defaultLandParcelId}
+          defaultEnterpriseType={defaultEnterpriseType}
+          defaultCropCatalogId={defaultCropCatalogId}
+          defaultCropPlantingId={defaultCropPlantingId}
+          defaultLivestockSpecies={defaultLivestockSpecies}
+          defaultLivestockGroupId={defaultLivestockGroupId}
+          onSuccess={() => setOpen(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function EditExpenseDialog({
+  expense,
+  currency = "ZAR",
+  cropOptions = [],
+  cropPlantings = [],
+  livestockGroups = [],
+  workers = [],
+  parcels = [],
+}: {
+  expense: EditableFarmExpense;
+  currency?: string;
+  cropOptions?: { id: string; label: string }[];
+  cropPlantings?: {
+    id: string;
+    label: string;
+    cropCatalogId?: string;
+    landParcelId?: string;
+  }[];
+  livestockGroups?: {
+    id: string;
+    label: string;
+    species?: string;
+    currentParcelId?: string | null;
+  }[];
+  workers?: {
+    id: string;
+    name: string;
+    workerType: string;
+    label: string;
+  }[];
+  parcels?: { id: string; label: string }[];
+}) {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          className="relative inline-flex h-7 w-7 items-center justify-center text-muted transition-colors hover:bg-surface-strong hover:text-ink-strong cursor-pointer"
+          title="Edit expense"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+          <span className="sr-only">Edit expense</span>
+        </button>
+      </DialogTrigger>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Edit expense</DialogTitle>
+          <DialogDescription>
+            Update details or link this expense to a field/camp, crop or
+            livestock.
+          </DialogDescription>
+        </DialogHeader>
+        <RecordExpenseForm
+          currency={currency}
+          cropOptions={cropOptions}
+          cropPlantings={cropPlantings}
+          livestockGroups={livestockGroups}
+          workers={workers}
+          parcels={parcels}
+          initialExpense={expense}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>
