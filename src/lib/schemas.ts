@@ -1,5 +1,9 @@
 import * as v from "valibot";
-import { CROP_ACTIVITY_TYPES, EXPENSE_CATEGORIES } from "./labels";
+import {
+  CROP_ACTIVITY_TYPES,
+  EXPENSE_CATEGORIES,
+  SUPPLIER_CATEGORIES,
+} from "./labels";
 
 export interface FormActionState {
   status: "idle" | "success" | "error";
@@ -808,7 +812,20 @@ export type DirectEntityIncomeFormValues = v.InferOutput<
   typeof DirectEntityIncomeSchema
 >;
 
-// 11. General Farm Expenses & Ad-Hoc Costs Schema
+// 11. Suppliers & General Farm Expenses Schemas
+export const FarmSupplierSchema = v.object({
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty("Supplier name is required.")
+  ),
+  category: v.picklist(SUPPLIER_CATEGORIES, "Choose a supplier type."),
+  phone: v.pipe(v.string(), v.trim()),
+  accountNumber: v.pipe(v.string(), v.trim()),
+  notes: v.pipe(v.string(), v.trim()),
+});
+export type FarmSupplierFormValues = v.InferOutput<typeof FarmSupplierSchema>;
+
 export const RecordExpenseSchema = v.pipe(
   v.object({
     category: v.picklist(EXPENSE_CATEGORIES, "Choose an expense category."),
@@ -817,12 +834,14 @@ export const RecordExpenseSchema = v.pipe(
       v.trim(),
       v.nonEmpty("Describe what this expense was for.")
     ),
-    workerId: v.string(),
-    payeeName: v.pipe(
-      v.string(),
-      v.trim(),
-      v.nonEmpty("Enter who was paid.")
+    payeeType: v.picklist(
+      ["supplier", "worker", "other"],
+      "Choose who was paid."
     ),
+    supplierId: v.string(),
+    newSupplierCategory: v.string(),
+    workerId: v.string(),
+    payeeName: v.pipe(v.string(), v.trim()),
     expenseDate: v.pipe(
       v.string(),
       v.trim(),
@@ -859,6 +878,37 @@ export const RecordExpenseSchema = v.pipe(
     livestockSpecies: v.string(),
     livestockGroupId: v.string(),
   }),
+  v.forward(
+    v.check(
+      (val) =>
+        val.payeeType !== "supplier" ||
+        (val.supplierId.trim().length > 0 &&
+          val.supplierId !== "none" &&
+          val.supplierId !== "__new__") ||
+        (val.supplierId === "__new__" && val.payeeName.length > 0),
+      "Choose a supplier or add a new supplier name."
+    ),
+    ["supplierId"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.payeeType !== "worker" ||
+        (val.workerId.trim().length > 0 && val.workerId !== "none"),
+      "Choose a farm worker or contractor."
+    ),
+    ["workerId"]
+  ),
+  v.forward(
+    v.check(
+      (val) =>
+        val.payeeType === "worker" ||
+        (val.payeeType === "supplier" && val.supplierId !== "__new__") ||
+        val.payeeName.length > 0,
+      "Enter who was paid."
+    ),
+    ["payeeName"]
+  ),
   v.forward(
     v.check(
       (val) =>

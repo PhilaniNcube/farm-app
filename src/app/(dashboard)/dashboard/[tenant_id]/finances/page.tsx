@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   AddSaleLineDialog,
+  CreateSupplierDialog,
   DeleteExpenseButton,
   DeleteSaleLineButton,
   EditExpenseDialog,
@@ -20,6 +21,7 @@ import {
   RecordExpenseDialog,
   RecordSaleDialog,
   SaleStatusSelector,
+  SupplierStatusToggleButton,
 } from "@/components/finance-dialogs";
 import { FinancesLedgerFilter } from "@/components/finances-ledger-filter";
 import { formatCurrency, formatDate, formatNumber, plural } from "@/lib/utils";
@@ -29,6 +31,7 @@ import {
   plainLabel,
   saleSourceTypeLabels,
   saleStatusLabels,
+  supplierCategoryLabels,
 } from "@/lib/labels";
 import type { EnterpriseSummary } from "@/lib/finance-rollup";
 
@@ -169,6 +172,7 @@ async function CachedFinancesContent({
             cropPlantings={data.cropPlantings}
             livestockGroups={data.livestockGroups}
             workers={data.workers}
+            suppliers={data.supplierOptions}
             parcels={data.parcels}
           />
           <RecordSaleDialog
@@ -188,6 +192,9 @@ async function CachedFinancesContent({
           </TabsTrigger>
           <TabsTrigger value="sales">
             Sales &amp; income ({data.sales.length})
+          </TabsTrigger>
+          <TabsTrigger value="suppliers">
+            Suppliers ({data.suppliers.length})
           </TabsTrigger>
         </TabsList>
 
@@ -348,6 +355,7 @@ async function CachedFinancesContent({
                 cropPlantings={data.cropPlantings}
                 livestockGroups={data.livestockGroups}
                 workers={data.workers}
+                suppliers={data.supplierOptions}
                 parcels={data.parcels}
               />
             </CardHeader>
@@ -370,6 +378,7 @@ async function CachedFinancesContent({
                     cropPlantings={data.cropPlantings}
                     livestockGroups={data.livestockGroups}
                     workers={data.workers}
+                    suppliers={data.supplierOptions}
                     parcels={data.parcels}
                     buttonVariant="default"
                     buttonLabel="Record first expense"
@@ -434,10 +443,11 @@ async function CachedFinancesContent({
                             </span>
                             <span className="block text-muted">
                               {exp.paymentMethod || "Cash"}
-                              {exp.workerName &&
-                              exp.workerName !== exp.payeeName
-                                ? ` · Worker: ${exp.workerName}`
-                                : ""}
+                              {exp.supplierId && exp.supplierCategory
+                                ? ` · ${plainLabel(supplierCategoryLabels, exp.supplierCategory)}`
+                                : exp.workerId
+                                  ? " · Worker"
+                                  : ""}
                             </span>
                           </td>
                           <td className="py-3 pe-4 text-xs">
@@ -500,6 +510,7 @@ async function CachedFinancesContent({
                                 cropPlantings={data.cropPlantings}
                                 livestockGroups={data.livestockGroups}
                                 workers={data.workers}
+                                suppliers={data.supplierOptions}
                                 parcels={data.parcels}
                               />
                               <DeleteExpenseButton expenseId={exp.id} />
@@ -706,6 +717,103 @@ async function CachedFinancesContent({
               </Card>
             ))
           )}
+        </TabsContent>
+
+        <TabsContent value="suppliers" className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-col gap-3 border-b border-line sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <CardTitle>Regular suppliers</CardTitle>
+                <CardDescription>
+                  Fuel stations, co-ops, hardware stores and service businesses
+                  kept separate from farm workers and contractors.
+                </CardDescription>
+              </div>
+              <CreateSupplierDialog />
+            </CardHeader>
+            <CardContent className="pt-5">
+              {data.suppliers.length === 0 ? (
+                <div className="flex flex-col items-start gap-3 border border-dashed border-line-strong p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-ink-strong">
+                      No regular suppliers saved yet.
+                    </p>
+                    <p className="text-xs leading-relaxed text-muted">
+                      Add your regular fuel station, hardware store or mechanic
+                      here, or add them on the fly when recording an expense.
+                    </p>
+                  </div>
+                  <CreateSupplierDialog
+                    buttonVariant="default"
+                    buttonLabel="Add first supplier"
+                  />
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-line-strong text-xs font-medium text-muted">
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Supplier
+                        </th>
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Type
+                        </th>
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Account &amp; phone
+                        </th>
+                        <th scope="col" className="py-2 pe-4 text-start">
+                          Status
+                        </th>
+                        <th scope="col" className="py-2 text-end">
+                          <span className="sr-only">Change status</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.suppliers.map((sup) => (
+                        <tr
+                          key={sup.id}
+                          className={`border-b border-line last:border-b-0 ${sup.isActive ? "" : "opacity-60"}`}
+                        >
+                          <td className="py-3 pe-4">
+                            <span className="font-medium text-ink-strong">
+                              {sup.name}
+                            </span>
+                            {sup.notes && (
+                              <span className="block text-xs text-muted">
+                                {sup.notes}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 pe-4 text-xs text-muted">
+                            {plainLabel(supplierCategoryLabels, sup.category)}
+                          </td>
+                          <td className="py-3 pe-4 text-xs text-muted">
+                            {sup.accountNumber ? (
+                              <span className="block font-medium text-ink-strong">
+                                {sup.accountNumber}
+                              </span>
+                            ) : null}
+                            <span>{sup.phone || (sup.accountNumber ? "" : "—")}</span>
+                          </td>
+                          <td className="py-3 pe-4 text-xs text-ink">
+                            {sup.isActive ? "Active" : "Inactive"}
+                          </td>
+                          <td className="py-3 text-end">
+                            <SupplierStatusToggleButton
+                              supplierId={sup.id}
+                              isActive={sup.isActive}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
     </div>

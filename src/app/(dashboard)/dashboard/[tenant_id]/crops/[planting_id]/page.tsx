@@ -380,6 +380,7 @@ async function CachedCropPlantingDetailContent({
               cropPlantings={data.cropPlantings}
               livestockGroups={data.livestockGroups}
               workers={data.workerOptions}
+              suppliers={data.supplierOptions}
               parcels={data.parcelOptions}
               defaultEnterpriseType="crop"
               defaultCropCatalogId={planting.cropCatalogId}

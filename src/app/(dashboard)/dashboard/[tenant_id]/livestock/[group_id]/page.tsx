@@ -419,6 +419,7 @@ async function CachedLivestockGroupDetailContent({
               cropPlantings={data.cropPlantings}
               livestockGroups={data.livestockGroups}
               workers={data.workerOptions}
+              suppliers={data.supplierOptions}
               parcels={data.parcelOptions}
               defaultEnterpriseType="livestock"
               defaultLivestockSpecies={group.species}

@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import { ensureSeeded } from "@/db/seed";
 import { eq, desc, inArray, and } from "drizzle-orm";
 import { computeFarmFinances } from "./finance-rollup";
-import { speciesLabels } from "./labels";
+import { plainLabel, speciesLabels, supplierCategoryLabels } from "./labels";
 import { computePurchaseAllocation } from "./purchase-allocation";
 
 // ============================================================================
@@ -151,6 +151,25 @@ export async function getCachedFarmOverview(farmId: string) {
   };
 }
 
+function buildSupplierOptions(
+  suppliers: {
+    id: string;
+    name: string;
+    category: string;
+    isActive: boolean;
+  }[]
+) {
+  return suppliers
+    .filter((s) => s.isActive)
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      category: s.category,
+      label: `${s.name} (${plainLabel(supplierCategoryLabels, s.category)})`,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export async function getCachedLandParcels(farmId: string) {
   "use cache";
   cacheLife("minutes");
@@ -158,26 +177,35 @@ export async function getCachedLandParcels(farmId: string) {
 
   await ensureSeeded();
 
-  const [parcels, plantings, crops, livestock, farmExpenses, farmWorkers] =
-    await Promise.all([
-      db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
-      db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
-      db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
-      db.select().from(schema.livestockGroups).where(eq(schema.livestockGroups.farmId, farmId)),
-      db
-        .select()
-        .from(schema.farmExpenses)
-        .where(eq(schema.farmExpenses.farmId, farmId))
-        .orderBy(
-          desc(schema.farmExpenses.expenseDate),
-          desc(schema.farmExpenses.createdAt)
-        ),
-      db.select().from(schema.farmWorkers).where(eq(schema.farmWorkers.farmId, farmId)),
-    ]);
+  const [
+    parcels,
+    plantings,
+    crops,
+    livestock,
+    farmExpenses,
+    farmWorkers,
+    farmSuppliers,
+  ] = await Promise.all([
+    db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
+    db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
+    db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
+    db.select().from(schema.livestockGroups).where(eq(schema.livestockGroups.farmId, farmId)),
+    db
+      .select()
+      .from(schema.farmExpenses)
+      .where(eq(schema.farmExpenses.farmId, farmId))
+      .orderBy(
+        desc(schema.farmExpenses.expenseDate),
+        desc(schema.farmExpenses.createdAt)
+      ),
+    db.select().from(schema.farmWorkers).where(eq(schema.farmWorkers.farmId, farmId)),
+    db.select().from(schema.farmSuppliers).where(eq(schema.farmSuppliers.farmId, farmId)),
+  ]);
 
   const workerById = new Map(farmWorkers.map((w) => [w.id, w]));
   const { cropOptions, cropPlantingOptions, livestockOptions } =
     buildCropAndAnimalOptions(crops, plantings, parcels, livestock);
+  const supplierOptions = buildSupplierOptions(farmSuppliers);
 
   const workerOptions = farmWorkers
     .filter((w) => w.isActive)
@@ -241,6 +269,7 @@ export async function getCachedLandParcels(farmId: string) {
     cropPlantings: cropPlantingOptions,
     livestockGroups: livestockOptions,
     workers: workerOptions,
+    suppliers: supplierOptions,
     parcelOptions,
   };
 }
@@ -839,6 +868,7 @@ export async function getCachedFarmFinances(farmId: string) {
     farmMachinery,
     farmExpenses,
     farmWorkers,
+    farmSuppliers,
   ] = await Promise.all([
     db
       .select()
@@ -870,6 +900,7 @@ export async function getCachedFarmFinances(farmId: string) {
         desc(schema.farmExpenses.createdAt)
       ),
     db.select().from(schema.farmWorkers).where(eq(schema.farmWorkers.farmId, farmId)),
+    db.select().from(schema.farmSuppliers).where(eq(schema.farmSuppliers.farmId, farmId)),
   ]);
 
   const saleIds = sales.map((s) => s.id);
@@ -916,6 +947,7 @@ export async function getCachedFarmFinances(farmId: string) {
   const livestockOptById = new Map(livestockOptions.map((l) => [l.id, l]));
   const parcelById = new Map(landParcels.map((p) => [p.id, p]));
   const workerById = new Map(farmWorkers.map((w) => [w.id, w]));
+  const supplierById = new Map(farmSuppliers.map((s) => [s.id, s]));
 
   const enrichedExpenses = farmExpenses.map((exp) => {
     const plantingOpt = exp.cropPlantingId
@@ -928,6 +960,9 @@ export async function getCachedFarmFinances(farmId: string) {
       ? parcelById.get(exp.landParcelId)
       : undefined;
     const worker = exp.workerId ? workerById.get(exp.workerId) : undefined;
+    const supplier = exp.supplierId
+      ? supplierById.get(exp.supplierId)
+      : undefined;
 
     const resolvedCropId =
       exp.cropCatalogId || plantingOpt?.cropCatalogId || null;
@@ -956,8 +991,15 @@ export async function getCachedFarmFinances(farmId: string) {
       workerName: worker
         ? [worker.firstName, worker.lastName].filter(Boolean).join(" ")
         : null,
+      supplierName: supplier?.name || null,
+      supplierCategory: supplier?.category || null,
     };
   });
+
+  const sortedSuppliers = [...farmSuppliers].sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+  const supplierOptions = buildSupplierOptions(sortedSuppliers);
 
   const workerOptions = farmWorkers
     .filter((w) => w.isActive)
@@ -1015,6 +1057,8 @@ export async function getCachedFarmFinances(farmId: string) {
     ...rollup,
     sales: enrichedSales,
     expenses: enrichedExpenses,
+    suppliers: sortedSuppliers,
+    supplierOptions,
     workers: workerOptions,
     parcels: parcelOptions,
     cropOptions,
@@ -1362,6 +1406,7 @@ export async function getCachedCropPlantingDetail(
     workers,
     users,
     plantingExpenses,
+    farmSuppliers,
   ] = await Promise.all([
     db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
     db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
@@ -1430,6 +1475,7 @@ export async function getCachedCropPlantingDetail(
         )
       )
       .orderBy(desc(schema.farmExpenses.expenseDate)),
+    db.select().from(schema.farmSuppliers).where(eq(schema.farmSuppliers.farmId, farmId)),
   ]);
 
   const purchaseIds = purchases.map((p) => p.id);
@@ -1671,6 +1717,7 @@ export async function getCachedCropPlantingDetail(
     id: p.id,
     label: p.code ? `${p.name} (${p.code})` : p.name,
   }));
+  const supplierOptions = buildSupplierOptions(farmSuppliers);
 
   return {
     planting,
@@ -1697,6 +1744,7 @@ export async function getCachedCropPlantingDetail(
     },
     workers: workers.filter((w) => w.isActive),
     workerOptions,
+    supplierOptions,
     parcelOptions,
     cropOptions,
     cropPlantings: cropPlantingOptions,
@@ -1759,6 +1807,7 @@ export async function getCachedLivestockGroupDetail(
     machineryLogs,
     farmMachinery,
     groupExpenses,
+    farmSuppliers,
   ] = await Promise.all([
     db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
     db.select().from(schema.cropPlantings).where(eq(schema.cropPlantings.farmId, farmId)),
@@ -1845,6 +1894,7 @@ export async function getCachedLivestockGroupDetail(
         )
       )
       .orderBy(desc(schema.farmExpenses.expenseDate)),
+    db.select().from(schema.farmSuppliers).where(eq(schema.farmSuppliers.farmId, farmId)),
   ]);
 
   const purchaseIds = purchases.map((p) => p.id);
@@ -2091,6 +2141,7 @@ export async function getCachedLivestockGroupDetail(
     id: p.id,
     label: p.code ? `${p.name} (${p.code})` : p.name,
   }));
+  const supplierOptions = buildSupplierOptions(farmSuppliers);
 
   return {
     group,
@@ -2125,6 +2176,7 @@ export async function getCachedLivestockGroupDetail(
     parcelOptions,
     workers: workers.filter((w) => w.isActive),
     workerOptions,
+    supplierOptions,
     cropOptions,
     cropPlantings: cropPlantingOptions,
     livestockGroups: livestockOptions,

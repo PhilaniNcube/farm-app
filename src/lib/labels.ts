@@ -202,6 +202,28 @@ export const expenseStatusLabels: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
+export const SUPPLIER_CATEGORIES = [
+  "fuel_station",
+  "coop_agri_store",
+  "hardware_workshop",
+  "feed_vet_supplier",
+  "utility_municipal",
+  "service_contractor",
+  "other",
+] as const;
+
+export type SupplierCategory = (typeof SUPPLIER_CATEGORIES)[number];
+
+export const supplierCategoryLabels: Record<string, string> = {
+  fuel_station: "Fuel station",
+  coop_agri_store: "Co-op / Agri store",
+  hardware_workshop: "Hardware & workshop",
+  feed_vet_supplier: "Feed & vet supplier",
+  utility_municipal: "Utility & municipal",
+  service_contractor: "Service / repair business",
+  other: "Other supplier",
+};
+
 export const PURCHASE_STOCK_CATEGORIES = [
   "seed",
   "fertilizer",

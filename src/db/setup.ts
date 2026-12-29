@@ -485,11 +485,41 @@ async function upgradeCropActivityTypeCheckConstraint() {
   }
 }
 
+async function ensureFarmSuppliersAndExpenseColumnBeforeSql() {
+  const info = await libsqlClient.execute("PRAGMA table_info(farm_expenses);");
+  if (info.rows.length === 0) return;
+
+  await libsqlClient.execute(`
+    CREATE TABLE IF NOT EXISTS farm_suppliers (
+      id TEXT PRIMARY KEY,
+      farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'other' CHECK (category IN (
+        'fuel_station', 'coop_agri_store', 'hardware_workshop',
+        'feed_vet_supplier', 'utility_municipal', 'service_contractor', 'other'
+      )),
+      phone TEXT,
+      account_number TEXT,
+      notes TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+  `);
+
+  const hasSupplierId = info.rows.some((r) => r.name === "supplier_id");
+  if (!hasSupplierId) {
+    await libsqlClient.execute(
+      "ALTER TABLE farm_expenses ADD COLUMN supplier_id TEXT REFERENCES farm_suppliers(id) ON DELETE SET NULL;"
+    );
+  }
+}
+
 export async function ensureSchemaInitialized() {
   const sqlPath = path.join(process.cwd(), "src", "db", "raw-schema.sql");
   const rawSql = fs.readFileSync(sqlPath, "utf-8");
 
   await ensureEnterpriseColumnsBeforeSql();
+  await ensureFarmSuppliersAndExpenseColumnBeforeSql();
   await libsqlClient.executeMultiple(rawSql);
   await upgradeExistingTablesAndCleanupBusinessUnits();
   await upgradeSpeciesCheckConstraints();

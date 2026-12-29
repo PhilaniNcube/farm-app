@@ -1,14 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { Pencil, Plus, Trash2, Receipt, Wallet } from "lucide-react";
+import { Pencil, Plus, Store, Trash2, Receipt, Wallet } from "lucide-react";
 import {
   deleteFarmExpenseAction,
   deleteSaleLineItemAction,
+  toggleFarmSupplierStatusAction,
   updateFarmExpenseStatusAction,
   updateSaleStatusAction,
 } from "@/lib/actions";
 import { RecordSaleForm } from "@/components/forms/record-sale-form";
+import { FarmSupplierForm } from "@/components/forms/farm-supplier-form";
 import {
   RecordExpenseForm,
   type EditableFarmExpense,
@@ -201,12 +203,73 @@ export function SaleStatusSelector({
   );
 }
 
+export function CreateSupplierDialog({
+  buttonVariant = "outline",
+  buttonSize = "sm",
+  buttonLabel = "Add supplier",
+}: {
+  buttonVariant?: "default" | "outline" | "secondary" | "ghost";
+  buttonSize?: "default" | "sm" | "lg" | "icon";
+  buttonLabel?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant={buttonVariant} size={buttonSize}>
+          <Store className="h-3.5 w-3.5" />
+          {buttonLabel}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Add a regular supplier</DialogTitle>
+          <DialogDescription>
+            Save fuel stations, hardware stores, co-ops or service businesses so
+            you can reuse them when recording expenses.
+          </DialogDescription>
+        </DialogHeader>
+        <FarmSupplierForm onSuccess={() => setOpen(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function SupplierStatusToggleButton({
+  supplierId,
+  isActive,
+}: {
+  supplierId: string;
+  isActive: boolean;
+}) {
+  const [isPending, startTransition] = React.useTransition();
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={isPending}
+      className="h-7 text-xs"
+      onClick={() => {
+        startTransition(() => {
+          toggleFarmSupplierStatusAction(supplierId, !isActive);
+        });
+      }}
+    >
+      {isActive ? "Deactivate" : "Reactivate"}
+    </Button>
+  );
+}
+
 export function RecordExpenseDialog({
   currency = "ZAR",
   cropOptions = [],
   cropPlantings = [],
   livestockGroups = [],
   workers = [],
+  suppliers = [],
   parcels = [],
   defaultLandParcelId,
   defaultEnterpriseType,
@@ -236,6 +299,12 @@ export function RecordExpenseDialog({
     id: string;
     name: string;
     workerType: string;
+    label: string;
+  }[];
+  suppliers?: {
+    id: string;
+    name: string;
+    category: string;
     label: string;
   }[];
   parcels?: { id: string; label: string }[];
@@ -274,6 +343,7 @@ export function RecordExpenseDialog({
           cropPlantings={cropPlantings}
           livestockGroups={livestockGroups}
           workers={workers}
+          suppliers={suppliers}
           parcels={parcels}
           defaultLandParcelId={defaultLandParcelId}
           defaultEnterpriseType={defaultEnterpriseType}
@@ -295,6 +365,7 @@ export function EditExpenseDialog({
   cropPlantings = [],
   livestockGroups = [],
   workers = [],
+  suppliers = [],
   parcels = [],
 }: {
   expense: EditableFarmExpense;
@@ -316,6 +387,12 @@ export function EditExpenseDialog({
     id: string;
     name: string;
     workerType: string;
+    label: string;
+  }[];
+  suppliers?: {
+    id: string;
+    name: string;
+    category: string;
     label: string;
   }[];
   parcels?: { id: string; label: string }[];
@@ -348,6 +425,7 @@ export function EditExpenseDialog({
           cropPlantings={cropPlantings}
           livestockGroups={livestockGroups}
           workers={workers}
+          suppliers={suppliers}
           parcels={parcels}
           initialExpense={expense}
           onSuccess={() => setOpen(false)}

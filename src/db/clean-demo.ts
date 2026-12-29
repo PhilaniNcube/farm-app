@@ -31,6 +31,7 @@ export async function cleanDemoData() {
     "DELETE FROM inventory_batches WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
     "DELETE FROM inventory_items WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
     "DELETE FROM farm_expenses WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
+    "DELETE FROM farm_suppliers WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
     "DELETE FROM chart_of_accounts WHERE farm_id IN ('farm_highveld', 'farm_karoo');",
 
     // 4. Labor & workers demo data

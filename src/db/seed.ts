@@ -1082,7 +1082,40 @@ export async function runSeed() {
     ],
   });
 
-  // 10C. General Farm Expenses & Ad-Hoc Costs
+  // 10C. Regular Suppliers & General Farm Expenses
+  await db.insert(schema.farmSuppliers).values([
+    {
+      id: "sup_engen_bethal",
+      farmId: "farm_highveld",
+      name: "Engen Fuel Station Bethal",
+      category: "fuel_station",
+      phone: "+27 17 647 2190",
+      accountNumber: "ENG-HHE-04",
+      notes: "Regular diesel & petrol fill-ups for bakkies and small equipment",
+      isActive: true,
+    },
+    {
+      id: "sup_twk_bethal",
+      farmId: "farm_highveld",
+      name: "TWK Agri Co-op Bethal",
+      category: "coop_agri_store",
+      phone: "+27 17 647 1100",
+      accountNumber: "TWK-99412",
+      notes: "Main agri co-op account",
+      isActive: true,
+    },
+    {
+      id: "sup_bethal_hardware",
+      farmId: "farm_highveld",
+      name: "Bethal Farm Handyman & Hardware",
+      category: "hardware_workshop",
+      phone: "+27 82 555 0148",
+      accountNumber: null,
+      notes: "Fencing wire, water fittings and ad-hoc farm repairs",
+      isActive: true,
+    },
+  ]);
+
   await db.insert(schema.farmExpenses).values([
     {
       id: "exp_clearing_oct",
@@ -1091,6 +1124,7 @@ export async function runSeed() {
       category: "seasonal_labor",
       description: "Bush clearing & fence-line prep along East Dryland Flats",
       payeeName: "Lindiwe Nkosi",
+      supplierId: null,
       workerId: "wrk_3",
       amountNet: 4800.0,
       taxRate: 0.0,
@@ -1114,7 +1148,8 @@ export async function runSeed() {
       expenseDate: "2026-10-21",
       category: "repairs_maintenance",
       description: "Ad-hoc perimeter fence & water trough valve repair",
-      payeeName: "Bethal Farm Handyman Services",
+      payeeName: "Bethal Farm Handyman & Hardware",
+      supplierId: "sup_bethal_hardware",
       workerId: null,
       amountNet: 3250.0,
       taxRate: 0.15,

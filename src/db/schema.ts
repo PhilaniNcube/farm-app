@@ -802,8 +802,38 @@ export const saleLineItems = sqliteTable(
 );
 
 // ============================================================================
-// 7C. GENERAL FARM EXPENSES & AD-HOC COSTS
+// 7C. SUPPLIERS & GENERAL FARM EXPENSES / AD-HOC COSTS
 // ============================================================================
+
+export const farmSuppliers = sqliteTable(
+  "farm_suppliers",
+  {
+    id: text("id").primaryKey(),
+    farmId: text("farm_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    category: text("category", {
+      enum: [
+        "fuel_station",
+        "coop_agri_store",
+        "hardware_workshop",
+        "feed_vet_supplier",
+        "utility_municipal",
+        "service_contractor",
+        "other",
+      ],
+    })
+      .notNull()
+      .default("other"),
+    phone: text("phone"),
+    accountNumber: text("account_number"),
+    notes: text("notes"),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at").notNull().default(nowIso),
+  },
+  (table) => [index("idx_farm_suppliers_farm").on(table.farmId, table.isActive)]
+);
 
 export const farmExpenses = sqliteTable(
   "farm_expenses",
@@ -828,6 +858,9 @@ export const farmExpenses = sqliteTable(
     }).notNull(),
     description: text("description").notNull(),
     payeeName: text("payee_name").notNull(),
+    supplierId: text("supplier_id").references(() => farmSuppliers.id, {
+      onDelete: "set null",
+    }),
     workerId: text("worker_id").references(() => farmWorkers.id, {
       onDelete: "set null",
     }),
@@ -871,6 +904,7 @@ export const farmExpenses = sqliteTable(
   },
   (table) => [
     index("idx_farm_expenses_farm").on(table.farmId, table.expenseDate),
+    index("idx_farm_expenses_supplier").on(table.supplierId),
     index("idx_farm_expenses_crop").on(table.cropPlantingId),
     index("idx_farm_expenses_livestock").on(table.livestockGroupId),
     index("idx_farm_expenses_parcel").on(table.landParcelId),

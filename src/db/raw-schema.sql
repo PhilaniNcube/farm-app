@@ -473,8 +473,25 @@ CREATE INDEX IF NOT EXISTS idx_sale_lines_livestock ON sale_line_items(livestock
 CREATE INDEX IF NOT EXISTS idx_sale_lines_species ON sale_line_items(livestock_species);
 
 -- ============================================================================
--- 7C. GENERAL FARM EXPENSES & AD-HOC COSTS
+-- 7C. SUPPLIERS & GENERAL FARM EXPENSES / AD-HOC COSTS
 -- ============================================================================
+
+CREATE TABLE IF NOT EXISTS farm_suppliers (
+    id TEXT PRIMARY KEY,
+    farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'other' CHECK (category IN (
+        'fuel_station', 'coop_agri_store', 'hardware_workshop',
+        'feed_vet_supplier', 'utility_municipal', 'service_contractor', 'other'
+    )),
+    phone TEXT,
+    account_number TEXT,
+    notes TEXT,
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_farm_suppliers_farm ON farm_suppliers(farm_id, is_active);
 
 CREATE TABLE IF NOT EXISTS farm_expenses (
     id TEXT PRIMARY KEY,
@@ -487,6 +504,7 @@ CREATE TABLE IF NOT EXISTS farm_expenses (
     )),
     description TEXT NOT NULL,
     payee_name TEXT NOT NULL,
+    supplier_id TEXT REFERENCES farm_suppliers(id) ON DELETE SET NULL,
     worker_id TEXT REFERENCES farm_workers(id) ON DELETE SET NULL,
     amount_net REAL NOT NULL CHECK (amount_net > 0),
     tax_rate REAL NOT NULL DEFAULT 0.0,
@@ -507,6 +525,7 @@ CREATE TABLE IF NOT EXISTS farm_expenses (
 );
 
 CREATE INDEX IF NOT EXISTS idx_farm_expenses_farm ON farm_expenses(farm_id, expense_date DESC);
+CREATE INDEX IF NOT EXISTS idx_farm_expenses_supplier ON farm_expenses(supplier_id);
 CREATE INDEX IF NOT EXISTS idx_farm_expenses_crop ON farm_expenses(crop_planting_id);
 CREATE INDEX IF NOT EXISTS idx_farm_expenses_livestock ON farm_expenses(livestock_group_id);
 CREATE INDEX IF NOT EXISTS idx_farm_expenses_parcel ON farm_expenses(land_parcel_id);

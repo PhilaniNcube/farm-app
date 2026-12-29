@@ -16,9 +16,11 @@ import {
 import {
   EXPENSE_CATEGORIES,
   LIVESTOCK_SPECIES,
+  SUPPLIER_CATEGORIES,
   expenseCategoryLabels,
   plainLabel,
   speciesLabels,
+  supplierCategoryLabels,
   type ExpenseCategory,
 } from "@/lib/labels";
 import { Button } from "@/components/ui/button";
@@ -47,6 +49,7 @@ export interface EditableFarmExpense {
   category: string;
   description: string;
   payeeName: string;
+  supplierId: string | null;
   workerId: string | null;
   amountNet: number;
   taxRate: number;
@@ -82,6 +85,12 @@ interface RecordExpenseFormProps {
     workerType: string;
     label: string;
   }[];
+  suppliers?: {
+    id: string;
+    name: string;
+    category: string;
+    label: string;
+  }[];
   parcels?: { id: string; label: string }[];
   defaultLandParcelId?: string;
   defaultEnterpriseType?: "none" | "crop" | "livestock";
@@ -99,6 +108,7 @@ export function RecordExpenseForm({
   cropPlantings = [],
   livestockGroups = [],
   workers = [],
+  suppliers = [],
   parcels = [],
   defaultLandParcelId,
   defaultEnterpriseType,
@@ -125,12 +135,27 @@ export function RecordExpenseForm({
           ? "livestock"
           : "none");
 
+  const initialPayeeType: "supplier" | "worker" | "other" = initialExpense
+    ? initialExpense.supplierId
+      ? "supplier"
+      : initialExpense.workerId
+        ? "worker"
+        : "other"
+    : "other";
+
   const form = useForm<RecordExpenseFormValues>({
     resolver: valibotResolver(RecordExpenseSchema),
     defaultValues: {
       category: (initialExpense?.category ||
         "seasonal_labor") as ExpenseCategory,
       description: initialExpense?.description || "",
+      payeeType: initialPayeeType,
+      supplierId:
+        initialExpense?.supplierId ||
+        (initialPayeeType === "supplier" && suppliers.length === 0
+          ? "__new__"
+          : "none"),
+      newSupplierCategory: "other",
       workerId: initialExpense?.workerId || "none",
       payeeName: initialExpense?.payeeName || "",
       expenseDate: initialExpense?.expenseDate || todayStr,
@@ -158,6 +183,9 @@ export function RecordExpenseForm({
     },
   });
 
+  const payeeType = useWatch({ control: form.control, name: "payeeType" });
+  const supplierId = useWatch({ control: form.control, name: "supplierId" });
+  const categoryWatch = useWatch({ control: form.control, name: "category" });
   const enterpriseType = useWatch({
     control: form.control,
     name: "enterpriseType",
@@ -183,6 +211,12 @@ export function RecordExpenseForm({
       }
       formData.set("category", values.category);
       formData.set("description", values.description);
+      formData.set("payeeType", values.payeeType);
+      formData.set("supplierId", values.supplierId || "none");
+      formData.set(
+        "newSupplierCategory",
+        values.newSupplierCategory || "other"
+      );
       formData.set("workerId", values.workerId || "none");
       formData.set("payeeName", values.payeeName);
       formData.set("expenseDate", values.expenseDate);
@@ -222,6 +256,42 @@ export function RecordExpenseForm({
     React.startTransition(() => {
       dispatchAction(values);
     });
+  }
+
+  function handlePayeeTypeChange(nextType: "supplier" | "worker" | "other") {
+    form.setValue("payeeType", nextType, { shouldValidate: false });
+    form.clearErrors(["supplierId", "workerId", "payeeName"]);
+
+    if (nextType === "supplier") {
+      form.setValue("workerId", "none");
+      if (suppliers.length === 0) {
+        form.setValue("supplierId", "__new__");
+        form.setValue(
+          "newSupplierCategory",
+          categoryWatch === "fuel_transport" ? "fuel_station" : "other"
+        );
+      } else if (
+        form.getValues("supplierId") === "none" ||
+        !form.getValues("supplierId")
+      ) {
+        const first = suppliers[0];
+        form.setValue("supplierId", first.id);
+        form.setValue("payeeName", first.name);
+      }
+    } else if (nextType === "worker") {
+      form.setValue("supplierId", "none");
+      if (
+        (form.getValues("workerId") === "none" ||
+          !form.getValues("workerId")) &&
+        workers.length > 0
+      ) {
+        form.setValue("workerId", workers[0].id);
+        form.setValue("payeeName", workers[0].name);
+      }
+    } else {
+      form.setValue("supplierId", "none");
+      form.setValue("workerId", "none");
+    }
   }
 
   function handleEnterpriseTypeChange(nextType: "none" | "crop" | "livestock") {
@@ -335,64 +405,224 @@ export function RecordExpenseForm({
           )}
         />
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Controller
-            name="workerId"
-            control={form.control}
-            render={({ field }) => (
-              <Field>
-                <FieldLabel htmlFor="exp-workerId">
-                  Farm worker / contractor (optional)
-                </FieldLabel>
-                <Select
-                  value={field.value || "none"}
-                  onValueChange={(val) => {
-                    field.onChange(val);
-                    if (val !== "none") {
-                      const matched = workers.find((w) => w.id === val);
-                      if (matched) {
-                        form.setValue("payeeName", matched.name, {
-                          shouldValidate: true,
-                        });
-                      }
-                    }
-                  }}
-                  name={field.name}
-                >
-                  <SelectTrigger id="exp-workerId">
-                    <SelectValue placeholder="Other / ad-hoc payee" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Other / ad-hoc payee</SelectItem>
-                    {workers.map((w) => (
-                      <SelectItem key={w.id} value={w.id}>
-                        {w.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-            )}
-          />
+        <div className="space-y-3 border border-line bg-surface p-3">
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-ink-strong">Paid to</p>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+              <Button
+                type="button"
+                size="sm"
+                variant={payeeType === "supplier" ? "default" : "outline"}
+                onClick={() => handlePayeeTypeChange("supplier")}
+              >
+                Supplier
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={payeeType === "worker" ? "default" : "outline"}
+                onClick={() => handlePayeeTypeChange("worker")}
+              >
+                Worker / contractor
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={payeeType === "other" ? "default" : "outline"}
+                onClick={() => handlePayeeTypeChange("other")}
+              >
+                Other / ad-hoc
+              </Button>
+            </div>
+          </div>
 
-          <Controller
-            name="payeeName"
-            control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="exp-payeeName">Paid to</FieldLabel>
-                <Input
-                  {...field}
-                  id="exp-payeeName"
-                  aria-invalid={fieldState.invalid}
-                  placeholder="e.g. Thabo Mokoena, Casual crew"
-                />
-                {fieldState.invalid && (
-                  <FieldError errors={[fieldState.error]} />
+          {payeeType === "supplier" && (
+            <div className="space-y-3">
+              <Controller
+                name="supplierId"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="exp-supplierId">Supplier</FieldLabel>
+                    <Select
+                      value={field.value || "none"}
+                      onValueChange={(val) => {
+                        field.onChange(val);
+                        form.clearErrors(["supplierId", "payeeName"]);
+                        if (val === "__new__") {
+                          form.setValue("payeeName", "");
+                          form.setValue(
+                            "newSupplierCategory",
+                            categoryWatch === "fuel_transport"
+                              ? "fuel_station"
+                              : "other"
+                          );
+                        } else if (val !== "none") {
+                          const matched = suppliers.find((s) => s.id === val);
+                          if (matched) {
+                            form.setValue("payeeName", matched.name, {
+                              shouldValidate: true,
+                            });
+                          }
+                        }
+                      }}
+                      name={field.name}
+                    >
+                      <SelectTrigger
+                        id="exp-supplierId"
+                        aria-invalid={fieldState.invalid}
+                      >
+                        <SelectValue placeholder="Choose a supplier" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Choose a supplier</SelectItem>
+                        {suppliers.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.label}
+                          </SelectItem>
+                        ))}
+                        <SelectItem value="__new__">
+                          + Add new regular supplier...
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {fieldState.invalid && (
+                      <FieldError errors={[fieldState.error]} />
+                    )}
+                  </Field>
                 )}
-              </Field>
-            )}
-          />
+              />
+
+              {supplierId === "__new__" && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Controller
+                    name="payeeName"
+                    control={form.control}
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="exp-newSupplierName">
+                          New supplier name
+                        </FieldLabel>
+                        <Input
+                          {...field}
+                          id="exp-newSupplierName"
+                          aria-invalid={fieldState.invalid}
+                          placeholder="e.g. Engen Bethal, Local Hardware"
+                        />
+                        {fieldState.invalid && (
+                          <FieldError errors={[fieldState.error]} />
+                        )}
+                      </Field>
+                    )}
+                  />
+
+                  <Controller
+                    name="newSupplierCategory"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="exp-newSupplierCategory">
+                          Supplier type
+                        </FieldLabel>
+                        <Select
+                          value={field.value || "other"}
+                          onValueChange={field.onChange}
+                          name={field.name}
+                        >
+                          <SelectTrigger id="exp-newSupplierCategory">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {SUPPLIER_CATEGORIES.map((cat) => (
+                              <SelectItem key={cat} value={cat}>
+                                {plainLabel(supplierCategoryLabels, cat)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    )}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {payeeType === "worker" && (
+            <Controller
+              name="workerId"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="exp-workerId">
+                    Farm worker or contractor
+                  </FieldLabel>
+                  <Select
+                    value={field.value || "none"}
+                    onValueChange={(val) => {
+                      field.onChange(val);
+                      if (val !== "none") {
+                        const matched = workers.find((w) => w.id === val);
+                        if (matched) {
+                          form.setValue("payeeName", matched.name, {
+                            shouldValidate: true,
+                          });
+                        }
+                      }
+                    }}
+                    name={field.name}
+                  >
+                    <SelectTrigger
+                      id="exp-workerId"
+                      aria-invalid={fieldState.invalid}
+                    >
+                      <SelectValue placeholder="Choose a worker or contractor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">
+                        Choose a worker or contractor
+                      </SelectItem>
+                      {workers.map((w) => (
+                        <SelectItem key={w.id} value={w.id}>
+                          {w.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                  {workers.length === 0 && (
+                    <p className="text-xs text-muted">
+                      No active workers found. Add workers under People or use
+                      Other / ad-hoc.
+                    </p>
+                  )}
+                </Field>
+              )}
+            />
+          )}
+
+          {payeeType === "other" && (
+            <Controller
+              name="payeeName"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="exp-payeeName">Payee name</FieldLabel>
+                  <Input
+                    {...field}
+                    id="exp-payeeName"
+                    aria-invalid={fieldState.invalid}
+                    placeholder="e.g. Casual clearing crew, one-off repair"
+                  />
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

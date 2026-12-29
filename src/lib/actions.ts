@@ -24,12 +24,14 @@ import {
   EXPENSE_CATEGORIES,
   LIVESTOCK_SPECIES,
   PURCHASE_STOCK_CATEGORIES,
+  SUPPLIER_CATEGORIES,
   plainLabel,
   roleLabels,
   type CropActivityType,
   type ExpenseCategory,
   type LivestockSpecies,
   type PurchaseStockCategory,
+  type SupplierCategory,
 } from "./labels";
 import {
   computePurchaseAllocation,
@@ -2808,10 +2810,11 @@ export async function recordDirectEntityIncomeAction(formData: FormData) {
 }
 
 // ============================================================================
-// 9. GENERAL FARM EXPENSES & AD-HOC COSTS
+// 9. SUPPLIERS & GENERAL FARM EXPENSES / AD-HOC COSTS
 // ============================================================================
 
 const EXPENSE_CATEGORY_SET = new Set<string>(EXPENSE_CATEGORIES);
+const SUPPLIER_CATEGORY_SET = new Set<string>(SUPPLIER_CATEGORIES);
 const OPERATING_EXPENSE_CATEGORIES = new Set<string>([
   "seasonal_labor",
   "land_clearing_prep",
@@ -2824,6 +2827,72 @@ const EXPENSE_STATUS_SET = new Set<string>([
   "paid",
   "cancelled",
 ]);
+
+function normalizeSupplierCategory(
+  val: string | null | undefined
+): SupplierCategory {
+  const trimmed = (val || "").trim();
+  return SUPPLIER_CATEGORY_SET.has(trimmed)
+    ? (trimmed as SupplierCategory)
+    : "other";
+}
+
+export async function createFarmSupplierAction(formData: FormData) {
+  const { farm } = await getActiveTenantContext();
+
+  const name = String(formData.get("name") || "").trim();
+  if (!name) {
+    throw new Error("Supplier name is required.");
+  }
+
+  const category = normalizeSupplierCategory(
+    String(formData.get("category") || "other")
+  );
+  const phone = String(formData.get("phone") || "").trim();
+  const accountNumber = String(formData.get("accountNumber") || "").trim();
+  const notes = String(formData.get("notes") || "").trim();
+
+  const supplierId = `sup_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  await db.insert(schema.farmSuppliers).values({
+    id: supplierId,
+    farmId: farm.id,
+    name,
+    category,
+    phone: phone || null,
+    accountNumber: accountNumber || null,
+    notes: notes || null,
+    isActive: true,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidateExpensePaths(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/crops`);
+  revalidatePath(`/dashboard/${farm.id}/livestock`);
+  return supplierId;
+}
+
+export async function toggleFarmSupplierStatusAction(
+  supplierId: string,
+  nextStatus: boolean
+) {
+  const { farm } = await getActiveTenantContext();
+  if (!supplierId) return;
+
+  await db
+    .update(schema.farmSuppliers)
+    .set({ isActive: nextStatus })
+    .where(
+      and(
+        eq(schema.farmSuppliers.id, supplierId),
+        eq(schema.farmSuppliers.farmId, farm.id)
+      )
+    );
+
+  invalidateFarmCache(farm.id);
+  revalidateExpensePaths(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/crops`);
+  revalidatePath(`/dashboard/${farm.id}/livestock`);
+}
 
 function revalidateExpensePaths(
   farmId: string,
@@ -2858,7 +2927,7 @@ async function parseAndResolveFarmExpenseInput(
   const category = rawCategory as ExpenseCategory;
 
   const description = String(formData.get("description") || "").trim();
-  const payeeName = String(formData.get("payeeName") || "").trim();
+  let payeeName = String(formData.get("payeeName") || "").trim();
   const expenseDate =
     String(formData.get("expenseDate") || "").trim() ||
     new Date().toISOString().slice(0, 10);
@@ -2877,7 +2946,23 @@ async function parseAndResolveFarmExpenseInput(
   ) as "draft" | "unpaid" | "paid" | "cancelled";
   const referenceNumber = String(formData.get("referenceNumber") || "").trim();
   const notes = String(formData.get("notes") || "").trim();
+  const rawPayeeType = String(formData.get("payeeType") || "").trim();
+  const supplierIdRaw = String(formData.get("supplierId") || "").trim();
+  const newSupplierCategory = normalizeSupplierCategory(
+    String(formData.get("newSupplierCategory") || "other")
+  );
   const workerIdRaw = String(formData.get("workerId") || "").trim();
+
+  const payeeType =
+    rawPayeeType === "supplier" ||
+    rawPayeeType === "worker" ||
+    rawPayeeType === "other"
+      ? rawPayeeType
+      : supplierIdRaw && supplierIdRaw !== "none"
+        ? "supplier"
+        : workerIdRaw && workerIdRaw !== "none"
+          ? "worker"
+          : "other";
 
   const rawEnterpriseType = String(formData.get("enterpriseType") || "").trim();
   const legacyAllocationScope = String(
@@ -2906,17 +2991,77 @@ async function parseAndResolveFarmExpenseInput(
   if (!description) {
     throw new Error("Describe what this expense was for.");
   }
-  if (!payeeName) {
-    throw new Error("Enter who was paid.");
-  }
   if (Number.isNaN(amountNet) || amountNet <= 0) {
     throw new Error("Amount must be greater than 0.");
   }
 
+  let supplierId: string | null = null;
   let workerId: string | null = null;
-  if (workerIdRaw && workerIdRaw !== "none") {
+
+  if (payeeType === "supplier") {
+    if (supplierIdRaw === "__new__") {
+      if (!payeeName) {
+        throw new Error("Enter the new supplier name.");
+      }
+      const existingSuppliers = await db
+        .select()
+        .from(schema.farmSuppliers)
+        .where(eq(schema.farmSuppliers.farmId, farmId));
+      const matched = existingSuppliers.find(
+        (s) => s.name.trim().toLowerCase() === payeeName.toLowerCase()
+      );
+      if (matched) {
+        supplierId = matched.id;
+        payeeName = matched.name;
+        if (!matched.isActive) {
+          await db
+            .update(schema.farmSuppliers)
+            .set({ isActive: true })
+            .where(eq(schema.farmSuppliers.id, matched.id));
+        }
+      } else {
+        supplierId = `sup_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+        await db.insert(schema.farmSuppliers).values({
+          id: supplierId,
+          farmId,
+          name: payeeName,
+          category: newSupplierCategory,
+          isActive: true,
+        });
+      }
+    } else {
+      if (!supplierIdRaw || supplierIdRaw === "none") {
+        throw new Error("Choose a supplier or add a new supplier name.");
+      }
+      const [supplier] = await db
+        .select({
+          id: schema.farmSuppliers.id,
+          name: schema.farmSuppliers.name,
+        })
+        .from(schema.farmSuppliers)
+        .where(
+          and(
+            eq(schema.farmSuppliers.id, supplierIdRaw),
+            eq(schema.farmSuppliers.farmId, farmId)
+          )
+        )
+        .limit(1);
+      if (!supplier) {
+        throw new Error("Selected supplier was not found.");
+      }
+      supplierId = supplier.id;
+      payeeName = supplier.name;
+    }
+  } else if (payeeType === "worker") {
+    if (!workerIdRaw || workerIdRaw === "none") {
+      throw new Error("Choose a farm worker or contractor.");
+    }
     const [worker] = await db
-      .select({ id: schema.farmWorkers.id })
+      .select({
+        id: schema.farmWorkers.id,
+        firstName: schema.farmWorkers.firstName,
+        lastName: schema.farmWorkers.lastName,
+      })
       .from(schema.farmWorkers)
       .where(
         and(
@@ -2925,9 +3070,13 @@ async function parseAndResolveFarmExpenseInput(
         )
       )
       .limit(1);
-    if (worker) {
-      workerId = worker.id;
+    if (!worker) {
+      throw new Error("Selected farm worker or contractor was not found.");
     }
+    workerId = worker.id;
+    payeeName = [worker.firstName, worker.lastName].filter(Boolean).join(" ");
+  } else if (!payeeName) {
+    throw new Error("Enter who was paid.");
   }
 
   let landParcelId: string | null = null;
@@ -3048,6 +3197,7 @@ async function parseAndResolveFarmExpenseInput(
     category,
     description,
     payeeName,
+    supplierId,
     workerId,
     amountNet: roundedNet,
     taxRate,

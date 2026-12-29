@@ -51,6 +51,7 @@ async function CachedParcelsContent({
     cropPlantings,
     livestockGroups,
     workers,
+    suppliers,
     parcelOptions,
   } = await getCachedLandParcels(farm.id);
 
@@ -192,6 +193,7 @@ async function CachedParcelsContent({
                       cropPlantings={cropPlantings}
                       livestockGroups={livestockGroups}
                       workers={workers}
+                      suppliers={suppliers}
                       parcels={parcelOptions}
                       defaultLandParcelId={parcel.id}
                     />
