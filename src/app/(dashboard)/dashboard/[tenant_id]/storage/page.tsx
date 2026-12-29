@@ -66,6 +66,7 @@ async function CachedStorageContent({
           cropOptions={data.cropOptions}
           cropPlantings={data.cropPlantings}
           livestockGroups={data.livestockGroups}
+          suppliers={data.suppliers}
         />
       </div>
 

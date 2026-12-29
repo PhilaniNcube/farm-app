@@ -133,6 +133,7 @@ async function CachedLivestockGroupDetailContent({
             currency={currency}
             existingPurchases={data.existingPurchases}
             mappablePurchaseLines={data.mappablePurchaseLines}
+            suppliers={data.supplierOptions}
           />
           <RecordDirectIncomeDialog
             entityType="livestock_group"
@@ -433,6 +434,7 @@ async function CachedLivestockGroupDetailContent({
               currency={currency}
               existingPurchases={data.existingPurchases}
               mappablePurchaseLines={data.mappablePurchaseLines}
+              suppliers={data.supplierOptions}
             />
           </div>
         </CardHeader>
@@ -450,6 +452,7 @@ async function CachedLivestockGroupDetailContent({
                 currency={currency}
                 existingPurchases={data.existingPurchases}
                 mappablePurchaseLines={data.mappablePurchaseLines}
+                suppliers={data.supplierOptions}
                 buttonLabel="Add first cost"
               />
             </div>

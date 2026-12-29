@@ -12,8 +12,10 @@ import {
 } from "@/lib/schemas";
 import {
   PURCHASE_STOCK_CATEGORIES,
+  SUPPLIER_CATEGORIES,
   itemCategoryLabels,
   plainLabel,
+  supplierCategoryLabels,
 } from "@/lib/labels";
 import type {
   ExistingPurchaseOption,
@@ -49,6 +51,12 @@ interface DirectEntityExpenseFormProps {
   currency?: string;
   existingPurchases?: ExistingPurchaseOption[];
   mappablePurchaseLines?: MappablePurchaseLineOption[];
+  suppliers?: {
+    id: string;
+    name: string;
+    category: string;
+    label: string;
+  }[];
   onSuccess?: () => void;
 }
 
@@ -59,6 +67,7 @@ export function DirectEntityExpenseForm({
   currency = "ZAR",
   existingPurchases = [],
   mappablePurchaseLines = [],
+  suppliers = [],
   onSuccess,
 }: DirectEntityExpenseFormProps) {
   const today = React.useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -75,6 +84,8 @@ export function DirectEntityExpenseForm({
       existingLineId: mappablePurchaseLines[0]?.id || "",
       isStockItem: false,
       itemCategory: defaultStockCategory,
+      supplierId: "none",
+      newSupplierCategory: "coop_agri_store",
       vendorName: "",
       invoiceNumber: "",
       purchaseDate: today,
@@ -89,6 +100,7 @@ export function DirectEntityExpenseForm({
   });
 
   const entryMode = useWatch({ control: form.control, name: "entryMode" });
+  const supplierId = useWatch({ control: form.control, name: "supplierId" });
   const existingPurchaseId = useWatch({
     control: form.control,
     name: "existingPurchaseId",
@@ -200,6 +212,11 @@ export function DirectEntityExpenseForm({
       formData.set("existingLineId", values.existingLineId || "");
       formData.set("isStockItem", values.isStockItem ? "true" : "false");
       formData.set("itemCategory", values.itemCategory || "");
+      formData.set("supplierId", values.supplierId || "none");
+      formData.set(
+        "newSupplierCategory",
+        values.newSupplierCategory || "coop_agri_store"
+      );
       formData.set("vendorName", values.vendorName);
       formData.set("invoiceNumber", values.invoiceNumber || "");
       formData.set("purchaseDate", values.purchaseDate);
@@ -280,32 +297,138 @@ export function DirectEntityExpenseForm({
       <FieldGroup>
         {entryMode === "new_purchase" && (
           <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-3 border border-line bg-surface p-3">
               <Controller
-                name="vendorName"
+                name="supplierId"
                 control={form.control}
-                render={({ field, fieldState }) => (
-                  <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="dexp-vendorName">
-                      Supplier or payee
-                    </FieldLabel>
-                    <Input
-                      {...field}
-                      id="dexp-vendorName"
-                      placeholder={
-                        entityType === "crop_planting"
-                          ? "e.g. AFGRI, Agrico, Contractor"
-                          : "e.g. Co-op Vet, Feed Mill"
-                      }
-                      aria-invalid={fieldState.invalid}
-                    />
-                    {fieldState.invalid && (
-                      <FieldError errors={[fieldState.error]} />
-                    )}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="dexp-supplierId">Supplier</FieldLabel>
+                    <Select
+                      value={field.value || "none"}
+                      onValueChange={(val) => {
+                        field.onChange(val);
+                        form.clearErrors(["vendorName"]);
+                        if (val === "none" || val === "__new__") {
+                          form.setValue("vendorName", "");
+                        } else {
+                          const matched = suppliers.find((s) => s.id === val);
+                          if (matched) {
+                            form.setValue("vendorName", matched.name, {
+                              shouldValidate: true,
+                            });
+                          }
+                        }
+                      }}
+                      name={field.name}
+                    >
+                      <SelectTrigger id="dexp-supplierId">
+                        <SelectValue placeholder="Choose or enter a supplier" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">
+                          One-off / enter supplier or payee name
+                        </SelectItem>
+                        {suppliers.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.label}
+                          </SelectItem>
+                        ))}
+                        <SelectItem value="__new__">
+                          + Add &amp; save new regular supplier...
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
                   </Field>
                 )}
               />
 
+              {supplierId === "none" && (
+                <Controller
+                  name="vendorName"
+                  control={form.control}
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel htmlFor="dexp-vendorName">
+                        Supplier or payee
+                      </FieldLabel>
+                      <Input
+                        {...field}
+                        id="dexp-vendorName"
+                        placeholder={
+                          entityType === "crop_planting"
+                            ? "e.g. AFGRI, Agrico, Contractor"
+                            : "e.g. Co-op Vet, Feed Mill"
+                        }
+                        aria-invalid={fieldState.invalid}
+                      />
+                      {fieldState.invalid && (
+                        <FieldError errors={[fieldState.error]} />
+                      )}
+                    </Field>
+                  )}
+                />
+              )}
+
+              {supplierId === "__new__" && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Controller
+                    name="vendorName"
+                    control={form.control}
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel htmlFor="dexp-vendorName">
+                          New supplier name
+                        </FieldLabel>
+                        <Input
+                          {...field}
+                          id="dexp-vendorName"
+                          placeholder={
+                            entityType === "crop_planting"
+                              ? "e.g. Engen Bethal, Agrico"
+                              : "e.g. Co-op Vet, Feed Mill"
+                          }
+                          aria-invalid={fieldState.invalid}
+                        />
+                        {fieldState.invalid && (
+                          <FieldError errors={[fieldState.error]} />
+                        )}
+                      </Field>
+                    )}
+                  />
+
+                  <Controller
+                    name="newSupplierCategory"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="dexp-newSupplierCategory">
+                          Supplier type
+                        </FieldLabel>
+                        <Select
+                          value={field.value || "coop_agri_store"}
+                          onValueChange={field.onChange}
+                          name={field.name}
+                        >
+                          <SelectTrigger id="dexp-newSupplierCategory">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {SUPPLIER_CATEGORIES.map((cat) => (
+                              <SelectItem key={cat} value={cat}>
+                                {plainLabel(supplierCategoryLabels, cat)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    )}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Controller
                 name="purchaseDate"
                 control={form.control}
@@ -327,9 +450,7 @@ export function DirectEntityExpenseForm({
                   </Field>
                 )}
               />
-            </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Controller
                 name="invoiceNumber"
                 control={form.control}
@@ -350,7 +471,9 @@ export function DirectEntityExpenseForm({
                   </Field>
                 )}
               />
+            </div>
 
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Controller
                 name="paymentMethod"
                 control={form.control}

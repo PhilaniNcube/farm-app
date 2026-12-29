@@ -370,9 +370,27 @@ CREATE TABLE IF NOT EXISTS chart_of_accounts (
     UNIQUE (farm_id, account_code)
 );
 
+CREATE TABLE IF NOT EXISTS farm_suppliers (
+    id TEXT PRIMARY KEY,
+    farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'other' CHECK (category IN (
+        'fuel_station', 'coop_agri_store', 'hardware_workshop',
+        'feed_vet_supplier', 'utility_municipal', 'service_contractor', 'other'
+    )),
+    phone TEXT,
+    account_number TEXT,
+    notes TEXT,
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_farm_suppliers_farm ON farm_suppliers(farm_id, is_active);
+
 CREATE TABLE IF NOT EXISTS purchases (
     id TEXT PRIMARY KEY,
     farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+    supplier_id TEXT REFERENCES farm_suppliers(id) ON DELETE SET NULL,
     vendor_name TEXT NOT NULL,
     invoice_number TEXT,
     purchase_date TEXT NOT NULL,
@@ -386,6 +404,7 @@ CREATE TABLE IF NOT EXISTS purchases (
 );
 
 CREATE INDEX IF NOT EXISTS idx_purchases_farm ON purchases(farm_id, purchase_date DESC);
+CREATE INDEX IF NOT EXISTS idx_purchases_supplier ON purchases(supplier_id);
 
 CREATE TABLE IF NOT EXISTS purchase_line_items (
     id TEXT PRIMARY KEY,
@@ -473,25 +492,8 @@ CREATE INDEX IF NOT EXISTS idx_sale_lines_livestock ON sale_line_items(livestock
 CREATE INDEX IF NOT EXISTS idx_sale_lines_species ON sale_line_items(livestock_species);
 
 -- ============================================================================
--- 7C. SUPPLIERS & GENERAL FARM EXPENSES / AD-HOC COSTS
+-- 7C. GENERAL FARM EXPENSES & AD-HOC COSTS
 -- ============================================================================
-
-CREATE TABLE IF NOT EXISTS farm_suppliers (
-    id TEXT PRIMARY KEY,
-    farm_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    category TEXT NOT NULL DEFAULT 'other' CHECK (category IN (
-        'fuel_station', 'coop_agri_store', 'hardware_workshop',
-        'feed_vet_supplier', 'utility_municipal', 'service_contractor', 'other'
-    )),
-    phone TEXT,
-    account_number TEXT,
-    notes TEXT,
-    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_farm_suppliers_farm ON farm_suppliers(farm_id, is_active);
 
 CREATE TABLE IF NOT EXISTS farm_expenses (
     id TEXT PRIMARY KEY,

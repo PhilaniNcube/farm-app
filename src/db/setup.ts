@@ -485,9 +485,13 @@ async function upgradeCropActivityTypeCheckConstraint() {
   }
 }
 
-async function ensureFarmSuppliersAndExpenseColumnBeforeSql() {
-  const info = await libsqlClient.execute("PRAGMA table_info(farm_expenses);");
-  if (info.rows.length === 0) return;
+async function ensureFarmSuppliersAndLinkColumnsBeforeSql() {
+  const [expInfo, purInfo] = await Promise.all([
+    libsqlClient.execute("PRAGMA table_info(farm_expenses);"),
+    libsqlClient.execute("PRAGMA table_info(purchases);"),
+  ]);
+
+  if (expInfo.rows.length === 0 && purInfo.rows.length === 0) return;
 
   await libsqlClient.execute(`
     CREATE TABLE IF NOT EXISTS farm_suppliers (
@@ -506,10 +510,15 @@ async function ensureFarmSuppliersAndExpenseColumnBeforeSql() {
     );
   `);
 
-  const hasSupplierId = info.rows.some((r) => r.name === "supplier_id");
-  if (!hasSupplierId) {
+  if (expInfo.rows.length > 0 && !expInfo.rows.some((r) => r.name === "supplier_id")) {
     await libsqlClient.execute(
       "ALTER TABLE farm_expenses ADD COLUMN supplier_id TEXT REFERENCES farm_suppliers(id) ON DELETE SET NULL;"
+    );
+  }
+
+  if (purInfo.rows.length > 0 && !purInfo.rows.some((r) => r.name === "supplier_id")) {
+    await libsqlClient.execute(
+      "ALTER TABLE purchases ADD COLUMN supplier_id TEXT REFERENCES farm_suppliers(id) ON DELETE SET NULL;"
     );
   }
 }
@@ -519,7 +528,7 @@ export async function ensureSchemaInitialized() {
   const rawSql = fs.readFileSync(sqlPath, "utf-8");
 
   await ensureEnterpriseColumnsBeforeSql();
-  await ensureFarmSuppliersAndExpenseColumnBeforeSql();
+  await ensureFarmSuppliersAndLinkColumnsBeforeSql();
   await libsqlClient.executeMultiple(rawSql);
   await upgradeExistingTablesAndCleanupBusinessUnits();
   await upgradeSpeciesCheckConstraints();

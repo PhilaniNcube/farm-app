@@ -26,6 +26,12 @@ interface UploadReceiptDialogProps {
     label: string;
     species?: string;
   }[];
+  suppliers?: {
+    id: string;
+    name: string;
+    category: string;
+    label: string;
+  }[];
 }
 
 export function UploadReceiptDialog({
@@ -33,6 +39,7 @@ export function UploadReceiptDialog({
   cropOptions = [],
   cropPlantings = [],
   livestockGroups = [],
+  suppliers = [],
 }: UploadReceiptDialogProps = {}) {
   const [open, setOpen] = React.useState(false);
 
@@ -57,6 +64,7 @@ export function UploadReceiptDialog({
           cropOptions={cropOptions}
           cropPlantings={cropPlantings}
           livestockGroups={livestockGroups}
+          suppliers={suppliers}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>

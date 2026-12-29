@@ -426,6 +426,8 @@ export type LivestockWeightFormValues = v.InferOutput<
 
 // 7. Purchase & Receipt Upload Schema
 export const UploadReceiptSchema = v.object({
+  supplierId: v.string(),
+  newSupplierCategory: v.string(),
   vendorName: v.pipe(
     v.string(),
     v.trim(),
@@ -599,6 +601,8 @@ export const DirectEntityExpenseSchema = v.pipe(
     existingLineId: v.pipe(v.string(), v.trim()),
     isStockItem: v.boolean(),
     itemCategory: v.pipe(v.string(), v.trim()),
+    supplierId: v.string(),
+    newSupplierCategory: v.string(),
     vendorName: v.pipe(v.string(), v.trim()),
     invoiceNumber: v.pipe(v.string(), v.trim()),
     purchaseDate: v.pipe(v.string(), v.trim()),

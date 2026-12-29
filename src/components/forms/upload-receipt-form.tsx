@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useForm, Controller } from "react-hook-form";
+import { useForm, Controller, useWatch } from "react-hook-form";
 import { valibotResolver } from "@hookform/resolvers/valibot";
 import { Plus, Trash2, Calculator } from "lucide-react";
 import { uploadReceiptAndCreatePurchaseAction } from "@/lib/actions";
@@ -38,8 +38,10 @@ import {
 import { formatCurrency } from "@/lib/utils";
 import {
   PURCHASE_STOCK_CATEGORIES,
+  SUPPLIER_CATEGORIES,
   itemCategoryLabels,
   plainLabel,
+  supplierCategoryLabels,
 } from "@/lib/labels";
 
 interface LineItemDraft {
@@ -75,6 +77,12 @@ interface UploadReceiptFormProps {
     label: string;
     species?: string;
   }[];
+  suppliers?: {
+    id: string;
+    name: string;
+    category: string;
+    label: string;
+  }[];
 }
 
 export function UploadReceiptForm({
@@ -83,6 +91,7 @@ export function UploadReceiptForm({
   cropOptions = [],
   cropPlantings = [],
   livestockGroups = [],
+  suppliers = [],
 }: UploadReceiptFormProps) {
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [fileError, setFileError] = React.useState<string | null>(null);
@@ -97,6 +106,8 @@ export function UploadReceiptForm({
   const form = useForm<UploadReceiptFormValues>({
     resolver: valibotResolver(UploadReceiptSchema),
     defaultValues: {
+      supplierId: "none",
+      newSupplierCategory: "coop_agri_store",
       vendorName: "",
       invoiceNumber: "",
       purchaseDate: todayStr,
@@ -105,12 +116,19 @@ export function UploadReceiptForm({
     },
   });
 
+  const supplierId = useWatch({ control: form.control, name: "supplierId" });
+
   const [state, dispatchAction, isPending] = React.useActionState<
     FormActionState,
     UploadReceiptFormValues
   >(async (_prevState, values) => {
     try {
       const formData = new FormData();
+      formData.set("supplierId", values.supplierId || "none");
+      formData.set(
+        "newSupplierCategory",
+        values.newSupplierCategory || "coop_agri_store"
+      );
       formData.set("vendorName", values.vendorName);
       formData.set("invoiceNumber", values.invoiceNumber);
       formData.set("purchaseDate", values.purchaseDate);
@@ -257,28 +275,130 @@ export function UploadReceiptForm({
       )}
 
       <FieldGroup>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-3 border border-line bg-surface p-3">
           <Controller
-            name="vendorName"
+            name="supplierId"
             control={form.control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="receipt-vendorName">
-                  Supplier name
-                </FieldLabel>
-                <Input
-                  {...field}
-                  id="receipt-vendorName"
-                  aria-invalid={fieldState.invalid}
-                  placeholder="e.g. Seedco / Afgri / TWK / Senwes"
-                />
-                {fieldState.invalid && (
-                  <FieldError errors={[fieldState.error]} />
-                )}
+            render={({ field }) => (
+              <Field>
+                <FieldLabel htmlFor="receipt-supplierId">Supplier</FieldLabel>
+                <Select
+                  value={field.value || "none"}
+                  onValueChange={(val) => {
+                    field.onChange(val);
+                    form.clearErrors(["vendorName"]);
+                    if (val === "none" || val === "__new__") {
+                      form.setValue("vendorName", "");
+                    } else {
+                      const matched = suppliers.find((s) => s.id === val);
+                      if (matched) {
+                        form.setValue("vendorName", matched.name, {
+                          shouldValidate: true,
+                        });
+                      }
+                    }
+                  }}
+                  name={field.name}
+                >
+                  <SelectTrigger id="receipt-supplierId">
+                    <SelectValue placeholder="Choose or enter a supplier" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">
+                      One-off / enter supplier name
+                    </SelectItem>
+                    {suppliers.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.label}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value="__new__">
+                      + Add &amp; save new regular supplier...
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
             )}
           />
 
+          {supplierId === "none" && (
+            <Controller
+              name="vendorName"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="receipt-vendorName">
+                    Supplier name
+                  </FieldLabel>
+                  <Input
+                    {...field}
+                    id="receipt-vendorName"
+                    aria-invalid={fieldState.invalid}
+                    placeholder="e.g. Seedco / Afgri / TWK / Senwes"
+                  />
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+          )}
+
+          {supplierId === "__new__" && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Controller
+                name="vendorName"
+                control={form.control}
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="receipt-vendorName">
+                      New supplier name
+                    </FieldLabel>
+                    <Input
+                      {...field}
+                      id="receipt-vendorName"
+                      aria-invalid={fieldState.invalid}
+                      placeholder="e.g. Engen Bethal, TWK Agri"
+                    />
+                    {fieldState.invalid && (
+                      <FieldError errors={[fieldState.error]} />
+                    )}
+                  </Field>
+                )}
+              />
+
+              <Controller
+                name="newSupplierCategory"
+                control={form.control}
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel htmlFor="receipt-newSupplierCategory">
+                      Supplier type
+                    </FieldLabel>
+                    <Select
+                      value={field.value || "coop_agri_store"}
+                      onValueChange={field.onChange}
+                      name={field.name}
+                    >
+                      <SelectTrigger id="receipt-newSupplierCategory">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SUPPLIER_CATEGORIES.map((cat) => (
+                          <SelectItem key={cat} value={cat}>
+                            {plainLabel(supplierCategoryLabels, cat)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Controller
             name="invoiceNumber"
             control={form.control}
@@ -299,9 +419,7 @@ export function UploadReceiptForm({
               </Field>
             )}
           />
-        </div>
 
-        <div className="grid grid-cols-3 gap-3">
           <Controller
             name="purchaseDate"
             control={form.control}
@@ -325,7 +443,9 @@ export function UploadReceiptForm({
               </Field>
             )}
           />
+        </div>
 
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Controller
             name="totalGrossAmount"
             control={form.control}

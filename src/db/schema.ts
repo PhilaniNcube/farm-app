@@ -627,6 +627,36 @@ export const chartOfAccounts = sqliteTable(
   ]
 );
 
+export const farmSuppliers = sqliteTable(
+  "farm_suppliers",
+  {
+    id: text("id").primaryKey(),
+    farmId: text("farm_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    category: text("category", {
+      enum: [
+        "fuel_station",
+        "coop_agri_store",
+        "hardware_workshop",
+        "feed_vet_supplier",
+        "utility_municipal",
+        "service_contractor",
+        "other",
+      ],
+    })
+      .notNull()
+      .default("other"),
+    phone: text("phone"),
+    accountNumber: text("account_number"),
+    notes: text("notes"),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+    createdAt: text("created_at").notNull().default(nowIso),
+  },
+  (table) => [index("idx_farm_suppliers_farm").on(table.farmId, table.isActive)]
+);
+
 export const purchases = sqliteTable(
   "purchases",
   {
@@ -634,6 +664,9 @@ export const purchases = sqliteTable(
     farmId: text("farm_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
+    supplierId: text("supplier_id").references(() => farmSuppliers.id, {
+      onDelete: "set null",
+    }),
     vendorName: text("vendor_name").notNull(),
     invoiceNumber: text("invoice_number"),
     purchaseDate: text("purchase_date").notNull(),
@@ -651,7 +684,10 @@ export const purchases = sqliteTable(
       .references(() => user.id),
     createdAt: text("created_at").notNull().default(nowIso),
   },
-  (table) => [index("idx_purchases_farm").on(table.farmId, table.purchaseDate)]
+  (table) => [
+    index("idx_purchases_farm").on(table.farmId, table.purchaseDate),
+    index("idx_purchases_supplier").on(table.supplierId),
+  ]
 );
 
 export const purchaseLineItems = sqliteTable(
@@ -802,38 +838,8 @@ export const saleLineItems = sqliteTable(
 );
 
 // ============================================================================
-// 7C. SUPPLIERS & GENERAL FARM EXPENSES / AD-HOC COSTS
+// 7C. GENERAL FARM EXPENSES & AD-HOC COSTS
 // ============================================================================
-
-export const farmSuppliers = sqliteTable(
-  "farm_suppliers",
-  {
-    id: text("id").primaryKey(),
-    farmId: text("farm_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
-    name: text("name").notNull(),
-    category: text("category", {
-      enum: [
-        "fuel_station",
-        "coop_agri_store",
-        "hardware_workshop",
-        "feed_vet_supplier",
-        "utility_municipal",
-        "service_contractor",
-        "other",
-      ],
-    })
-      .notNull()
-      .default("other"),
-    phone: text("phone"),
-    accountNumber: text("account_number"),
-    notes: text("notes"),
-    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
-    createdAt: text("created_at").notNull().default(nowIso),
-  },
-  (table) => [index("idx_farm_suppliers_farm").on(table.farmId, table.isActive)]
-);
 
 export const farmExpenses = sqliteTable(
   "farm_expenses",

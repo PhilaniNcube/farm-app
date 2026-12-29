@@ -746,7 +746,7 @@ function buildCropAndAnimalOptions(
 export async function getCachedStorageAndPurchases(farmId: string) {
   "use cache";
   cacheLife("minutes");
-  cacheTag(`farm-${farmId}`, `farm-${farmId}-storage`);
+  cacheTag(`farm-${farmId}`, `farm-${farmId}-storage`, `farm-${farmId}-finances`);
 
   await ensureSeeded();
 
@@ -759,6 +759,7 @@ export async function getCachedStorageAndPurchases(farmId: string) {
     crops,
     parcels,
     livestock,
+    farmSuppliers,
   ] = await Promise.all([
     db
       .select()
@@ -772,6 +773,7 @@ export async function getCachedStorageAndPurchases(farmId: string) {
     db.select().from(schema.cropCatalog).where(eq(schema.cropCatalog.farmId, farmId)),
     db.select().from(schema.landParcels).where(eq(schema.landParcels.farmId, farmId)),
     db.select().from(schema.livestockGroups).where(eq(schema.livestockGroups.farmId, farmId)),
+    db.select().from(schema.farmSuppliers).where(eq(schema.farmSuppliers.farmId, farmId)),
   ]);
 
   const purchaseIds = purchases.map((p) => p.id);
@@ -785,15 +787,20 @@ export async function getCachedStorageAndPurchases(farmId: string) {
 
   const { cropOptions, cropPlantingOptions, livestockOptions } =
     buildCropAndAnimalOptions(crops, plantings, parcels, livestock);
+  const supplierOptions = buildSupplierOptions(farmSuppliers);
 
   const cropById = new Map(crops.map((c) => [c.id, c]));
   const plantingOptById = new Map(cropPlantingOptions.map((p) => [p.id, p]));
   const livestockOptById = new Map(livestockOptions.map((l) => [l.id, l]));
   const itemById = new Map(items.map((i) => [i.id, i]));
+  const supplierById = new Map(farmSuppliers.map((s) => [s.id, s]));
 
   return {
     purchases: purchases.map((p) => ({
       ...p,
+      supplierCategory:
+        (p.supplierId ? supplierById.get(p.supplierId)?.category : null) ??
+        null,
       lines: lineItems
         .filter((l) => l.purchaseId === p.id)
         .map((l) => {
@@ -842,6 +849,7 @@ export async function getCachedStorageAndPurchases(farmId: string) {
     cropOptions,
     cropPlantings: cropPlantingOptions,
     livestockGroups: livestockOptions,
+    suppliers: supplierOptions,
   };
 }
 

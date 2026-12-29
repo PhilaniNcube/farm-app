@@ -1509,7 +1509,8 @@ async function resolvePurchaseLineDetails(params: {
 export async function uploadReceiptAndCreatePurchaseAction(formData: FormData) {
   const { farm, user } = await getActiveTenantContext();
 
-  const vendorName = String(formData.get("vendorName") || "").trim();
+  const resolvedSupplier = await resolvePurchaseSupplier(farm.id, formData);
+  const vendorName = resolvedSupplier.vendorName;
   const invoiceNumber = String(formData.get("invoiceNumber") || "").trim();
   const purchaseDate =
     String(formData.get("purchaseDate") || "").trim() ||
@@ -1552,6 +1553,7 @@ export async function uploadReceiptAndCreatePurchaseAction(formData: FormData) {
   await db.insert(schema.purchases).values({
     id: purchaseId,
     farmId: farm.id,
+    supplierId: resolvedSupplier.supplierId,
     vendorName,
     invoiceNumber: invoiceNumber || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
     purchaseDate,
@@ -1649,7 +1651,10 @@ export async function uploadReceiptAndCreatePurchaseAction(formData: FormData) {
   }
 
   invalidateFarmCache(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/storage`);
   revalidatePath("/storage");
+  revalidatePath(`/dashboard/${farm.id}/finances`);
+  revalidatePath("/finances");
   revalidatePath("/");
 }
 
@@ -2515,7 +2520,8 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
         );
       }
     } else {
-      if (!vendorName) {
+      const resolvedSupplier = await resolvePurchaseSupplier(farm.id, formData);
+      if (!resolvedSupplier.vendorName) {
         throw new Error("Supplier or payee is required.");
       }
       const netTotal = Number((quantity * unitPriceNet).toFixed(2));
@@ -2526,7 +2532,8 @@ export async function recordDirectEntityExpenseAction(formData: FormData) {
       await db.insert(schema.purchases).values({
         id: targetPurchaseId,
         farmId: farm.id,
-        vendorName,
+        supplierId: resolvedSupplier.supplierId,
+        vendorName: resolvedSupplier.vendorName,
         invoiceNumber:
           invoiceNumber || `INV-${Math.floor(1000 + Math.random() * 9000)}`,
         purchaseDate,
@@ -2837,6 +2844,85 @@ function normalizeSupplierCategory(
     : "other";
 }
 
+async function findOrCreateFarmSupplier(params: {
+  farmId: string;
+  name: string;
+  category: SupplierCategory;
+}): Promise<{ id: string; name: string }> {
+  const cleanName = params.name.trim();
+  const existingSuppliers = await db
+    .select()
+    .from(schema.farmSuppliers)
+    .where(eq(schema.farmSuppliers.farmId, params.farmId));
+  const matched = existingSuppliers.find(
+    (s) => s.name.trim().toLowerCase() === cleanName.toLowerCase()
+  );
+  if (matched) {
+    if (!matched.isActive) {
+      await db
+        .update(schema.farmSuppliers)
+        .set({ isActive: true })
+        .where(eq(schema.farmSuppliers.id, matched.id));
+    }
+    return { id: matched.id, name: matched.name };
+  }
+
+  const supplierId = `sup_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  await db.insert(schema.farmSuppliers).values({
+    id: supplierId,
+    farmId: params.farmId,
+    name: cleanName,
+    category: params.category,
+    isActive: true,
+  });
+  return { id: supplierId, name: cleanName };
+}
+
+async function resolvePurchaseSupplier(
+  farmId: string,
+  formData: FormData
+): Promise<{ supplierId: string | null; vendorName: string }> {
+  const supplierIdRaw = String(formData.get("supplierId") || "").trim();
+  const vendorName = String(formData.get("vendorName") || "").trim();
+  const newSupplierCategory = normalizeSupplierCategory(
+    String(formData.get("newSupplierCategory") || "coop_agri_store")
+  );
+
+  if (supplierIdRaw === "__new__") {
+    if (!vendorName) {
+      throw new Error("Enter the new supplier name.");
+    }
+    const created = await findOrCreateFarmSupplier({
+      farmId,
+      name: vendorName,
+      category: newSupplierCategory,
+    });
+    return { supplierId: created.id, vendorName: created.name };
+  }
+
+  if (supplierIdRaw && supplierIdRaw !== "none") {
+    const [supplier] = await db
+      .select({
+        id: schema.farmSuppliers.id,
+        name: schema.farmSuppliers.name,
+      })
+      .from(schema.farmSuppliers)
+      .where(
+        and(
+          eq(schema.farmSuppliers.id, supplierIdRaw),
+          eq(schema.farmSuppliers.farmId, farmId)
+        )
+      )
+      .limit(1);
+    if (!supplier) {
+      throw new Error("Selected supplier was not found.");
+    }
+    return { supplierId: supplier.id, vendorName: supplier.name };
+  }
+
+  return { supplierId: null, vendorName };
+}
+
 export async function createFarmSupplierAction(formData: FormData) {
   const { farm } = await getActiveTenantContext();
 
@@ -2866,6 +2952,8 @@ export async function createFarmSupplierAction(formData: FormData) {
 
   invalidateFarmCache(farm.id);
   revalidateExpensePaths(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/storage`);
+  revalidatePath("/storage");
   revalidatePath(`/dashboard/${farm.id}/crops`);
   revalidatePath(`/dashboard/${farm.id}/livestock`);
   return supplierId;
@@ -2890,6 +2978,8 @@ export async function toggleFarmSupplierStatusAction(
 
   invalidateFarmCache(farm.id);
   revalidateExpensePaths(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/storage`);
+  revalidatePath("/storage");
   revalidatePath(`/dashboard/${farm.id}/crops`);
   revalidatePath(`/dashboard/${farm.id}/livestock`);
 }
@@ -3003,32 +3093,13 @@ async function parseAndResolveFarmExpenseInput(
       if (!payeeName) {
         throw new Error("Enter the new supplier name.");
       }
-      const existingSuppliers = await db
-        .select()
-        .from(schema.farmSuppliers)
-        .where(eq(schema.farmSuppliers.farmId, farmId));
-      const matched = existingSuppliers.find(
-        (s) => s.name.trim().toLowerCase() === payeeName.toLowerCase()
-      );
-      if (matched) {
-        supplierId = matched.id;
-        payeeName = matched.name;
-        if (!matched.isActive) {
-          await db
-            .update(schema.farmSuppliers)
-            .set({ isActive: true })
-            .where(eq(schema.farmSuppliers.id, matched.id));
-        }
-      } else {
-        supplierId = `sup_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-        await db.insert(schema.farmSuppliers).values({
-          id: supplierId,
-          farmId,
-          name: payeeName,
-          category: newSupplierCategory,
-          isActive: true,
-        });
-      }
+      const resolved = await findOrCreateFarmSupplier({
+        farmId,
+        name: payeeName,
+        category: newSupplierCategory,
+      });
+      supplierId = resolved.id;
+      payeeName = resolved.name;
     } else {
       if (!supplierIdRaw || supplierIdRaw === "none") {
         throw new Error("Choose a supplier or add a new supplier name.");

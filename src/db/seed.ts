@@ -931,10 +931,44 @@ export async function runSeed() {
     },
   ]);
 
+  await db.insert(schema.farmSuppliers).values([
+    {
+      id: "sup_engen_bethal",
+      farmId: "farm_highveld",
+      name: "Engen Fuel Station Bethal",
+      category: "fuel_station",
+      phone: "+27 17 647 2190",
+      accountNumber: "ENG-HHE-04",
+      notes: "Regular diesel & petrol fill-ups for bakkies and small equipment",
+      isActive: true,
+    },
+    {
+      id: "sup_twk_bethal",
+      farmId: "farm_highveld",
+      name: "TWK Agri Co-op Bethal",
+      category: "coop_agri_store",
+      phone: "+27 17 647 1100",
+      accountNumber: "TWK-99412",
+      notes: "Main agri co-op account",
+      isActive: true,
+    },
+    {
+      id: "sup_bethal_hardware",
+      farmId: "farm_highveld",
+      name: "Bethal Farm Handyman & Hardware",
+      category: "hardware_workshop",
+      phone: "+27 82 555 0148",
+      accountNumber: null,
+      notes: "Fencing wire, water fittings and ad-hoc farm repairs",
+      isActive: true,
+    },
+  ]);
+
   await db.insert(schema.purchases).values([
     {
       id: "pur_twk_oct",
       farmId: "farm_highveld",
+      supplierId: "sup_twk_bethal",
       vendorName: "TWK Agri Co-op Bethal",
       invoiceNumber: "INV-TWK-2026-99412",
       purchaseDate: "2026-10-05",
@@ -1082,40 +1116,7 @@ export async function runSeed() {
     ],
   });
 
-  // 10C. Regular Suppliers & General Farm Expenses
-  await db.insert(schema.farmSuppliers).values([
-    {
-      id: "sup_engen_bethal",
-      farmId: "farm_highveld",
-      name: "Engen Fuel Station Bethal",
-      category: "fuel_station",
-      phone: "+27 17 647 2190",
-      accountNumber: "ENG-HHE-04",
-      notes: "Regular diesel & petrol fill-ups for bakkies and small equipment",
-      isActive: true,
-    },
-    {
-      id: "sup_twk_bethal",
-      farmId: "farm_highveld",
-      name: "TWK Agri Co-op Bethal",
-      category: "coop_agri_store",
-      phone: "+27 17 647 1100",
-      accountNumber: "TWK-99412",
-      notes: "Main agri co-op account",
-      isActive: true,
-    },
-    {
-      id: "sup_bethal_hardware",
-      farmId: "farm_highveld",
-      name: "Bethal Farm Handyman & Hardware",
-      category: "hardware_workshop",
-      phone: "+27 82 555 0148",
-      accountNumber: null,
-      notes: "Fencing wire, water fittings and ad-hoc farm repairs",
-      isActive: true,
-    },
-  ]);
-
+  // 10C. General Farm Expenses
   await db.insert(schema.farmExpenses).values([
     {
       id: "exp_clearing_oct",

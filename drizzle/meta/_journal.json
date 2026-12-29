@@ -36,6 +36,13 @@
       "when": 1798560000000,
       "tag": "0004_farm_suppliers",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798570000000,
+      "tag": "0005_purchase_supplier_link",
+      "breakpoints": true
     }
   ]
 }

@@ -37,12 +37,19 @@ export function RecordDirectExpenseDialog({
   currency = "ZAR",
   existingPurchases = [],
   mappablePurchaseLines = [],
+  suppliers = [],
   buttonVariant = "outline",
   buttonSize = "sm",
   buttonLabel = "Add direct cost",
 }: EntityFinanceDialogProps & {
   existingPurchases?: ExistingPurchaseOption[];
   mappablePurchaseLines?: MappablePurchaseLineOption[];
+  suppliers?: {
+    id: string;
+    name: string;
+    category: string;
+    label: string;
+  }[];
 }) {
   const [open, setOpen] = React.useState(false);
 
@@ -69,6 +76,7 @@ export function RecordDirectExpenseDialog({
           currency={currency}
           existingPurchases={existingPurchases}
           mappablePurchaseLines={mappablePurchaseLines}
+          suppliers={suppliers}
           onSuccess={() => setOpen(false)}
         />
       </DialogContent>
