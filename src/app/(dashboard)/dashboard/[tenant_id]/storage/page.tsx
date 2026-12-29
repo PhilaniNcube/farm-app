@@ -14,6 +14,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { UploadReceiptDialog } from "@/components/storage-upload-dialog";
 import { AddPurchaseLineDialog } from "@/components/add-purchase-line-dialog";
+import { DeletePurchaseButton } from "@/components/delete-purchase-button";
 import { DeletePurchaseLineButton } from "@/components/delete-purchase-line-button";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/utils";
 import {
@@ -42,7 +43,8 @@ async function CachedStorageContent({
 }) {
   const resolvedParams = (await params) || ({} as { tenant_id?: string });
   const tenant_id = resolvedParams.tenant_id;
-  const { farm } = await getActiveTenantContext(tenant_id);
+  const { farm, memberRole } = await getActiveTenantContext(tenant_id);
+  const canDeletePurchase = memberRole === "owner" || memberRole === "admin";
   const data = await getCachedStorageAndPurchases(farm.id);
 
   return (
@@ -116,6 +118,18 @@ async function CachedStorageContent({
                         Tax {formatCurrency(pur.totalTaxAmount || 0, farm.currency)}
                       </p>
                     </div>
+                    {canDeletePurchase && (
+                      <DeletePurchaseButton
+                        purchaseId={pur.id}
+                        vendorName={pur.vendorName}
+                        invoiceNumber={pur.invoiceNumber}
+                        totalGrossLabel={formatCurrency(
+                          pur.totalGrossAmount,
+                          farm.currency
+                        )}
+                        lineCount={pur.lines.length}
+                      />
+                    )}
                   </div>
                 </div>
               </CardHeader>

@@ -3,7 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { revalidatePath, updateTag } from "next/cache";
 import { db, schema } from "@/db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import { auth } from "./auth";
 import {
   ACTIVE_FARM_COOKIE,
@@ -11,7 +11,11 @@ import {
   getActiveTenantContext,
   isDemoEnabled,
 } from "./tenant-context";
-import { uploadFarmObject, confirmR2Upload } from "./r2";
+import {
+  uploadFarmObject,
+  confirmR2Upload,
+  deleteFarmObjectByUrl,
+} from "./r2";
 import { MAX_SERVER_UPLOAD_BYTES, formatBytes } from "./document-upload";
 import { getRolePermissions } from "./permissions";
 import { getAppUrl, sendFarmInvitationEmail } from "./email";
@@ -1810,6 +1814,159 @@ export async function deletePurchaseLineItemAction(formData: FormData) {
     revalidatePath(`/dashboard/${farm.id}/livestock/${line[0].livestockGroupId}`);
   }
   revalidatePath("/");
+}
+
+export async function deletePurchaseAction(
+  formData: FormData
+): Promise<{ status: "success" | "error"; message: string }> {
+  const { farm, memberRole } = await getActiveTenantContext();
+
+  if (memberRole !== "owner" && memberRole !== "admin") {
+    return {
+      status: "error",
+      message:
+        "Unauthorized: Only farm owners and administrators can delete purchases.",
+    };
+  }
+
+  const purchaseId = String(formData.get("purchaseId") || "").trim();
+  if (!purchaseId) {
+    return {
+      status: "error",
+      message: "Purchase ID is required.",
+    };
+  }
+
+  const [purchase] = await db
+    .select()
+    .from(schema.purchases)
+    .where(
+      and(
+        eq(schema.purchases.id, purchaseId),
+        eq(schema.purchases.farmId, farm.id)
+      )
+    )
+    .limit(1);
+
+  if (!purchase) {
+    return {
+      status: "error",
+      message: "Purchase not found for this farm.",
+    };
+  }
+
+  const lines = await db
+    .select()
+    .from(schema.purchaseLineItems)
+    .where(eq(schema.purchaseLineItems.purchaseId, purchaseId));
+
+  const createdBatchIds = Array.from(
+    new Set(
+      lines
+        .map((l) => l.createdInventoryBatchId)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const cropPlantingIds = Array.from(
+    new Set(
+      lines
+        .map((l) => l.cropPlantingId)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const livestockGroupIds = Array.from(
+    new Set(
+      lines
+        .map((l) => l.livestockGroupId)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+
+  if (createdBatchIds.length > 0) {
+    const [batchTxs, chemApps, treatments] = await Promise.all([
+      db
+        .select({
+          transactionType: schema.inventoryTransactions.transactionType,
+        })
+        .from(schema.inventoryTransactions)
+        .where(inArray(schema.inventoryTransactions.batchId, createdBatchIds)),
+      db
+        .select({ id: schema.chemicalApplications.id })
+        .from(schema.chemicalApplications)
+        .where(
+          inArray(schema.chemicalApplications.inventoryBatchId, createdBatchIds)
+        )
+        .limit(1),
+      db
+        .select({ id: schema.livestockHealthTreatments.id })
+        .from(schema.livestockHealthTreatments)
+        .where(
+          inArray(
+            schema.livestockHealthTreatments.inventoryBatchId,
+            createdBatchIds
+          )
+        )
+        .limit(1),
+    ]);
+
+    const hasUsageTx = batchTxs.some((tx) => tx.transactionType !== "purchase");
+    if (hasUsageTx || chemApps.length > 0 || treatments.length > 0) {
+      return {
+        status: "error",
+        message:
+          "Cannot delete this purchase because stock created from it has already been used in field work, feeding, or livestock treatments.",
+      };
+    }
+  }
+
+  await db
+    .delete(schema.purchases)
+    .where(
+      and(
+        eq(schema.purchases.id, purchaseId),
+        eq(schema.purchases.farmId, farm.id)
+      )
+    );
+
+  if (createdBatchIds.length > 0) {
+    await db
+      .delete(schema.inventoryTransactions)
+      .where(inArray(schema.inventoryTransactions.batchId, createdBatchIds));
+    await db
+      .delete(schema.inventoryBatches)
+      .where(
+        and(
+          inArray(schema.inventoryBatches.id, createdBatchIds),
+          eq(schema.inventoryBatches.farmId, farm.id)
+        )
+      );
+  }
+
+  await deleteFarmObjectByUrl({
+    farmId: farm.id,
+    url: purchase.receiptImageUrl,
+  });
+
+  invalidateFarmCache(farm.id);
+  revalidatePath(`/dashboard/${farm.id}/storage`);
+  revalidatePath("/storage");
+  revalidatePath(`/dashboard/${farm.id}/finances`);
+  revalidatePath("/finances");
+  revalidatePath(`/dashboard/${farm.id}/crops`);
+  revalidatePath(`/dashboard/${farm.id}/livestock`);
+  revalidatePath(`/dashboard/${farm.id}`);
+  revalidatePath("/");
+  for (const plantingId of cropPlantingIds) {
+    revalidatePath(`/dashboard/${farm.id}/crops/${plantingId}`);
+  }
+  for (const groupId of livestockGroupIds) {
+    revalidatePath(`/dashboard/${farm.id}/livestock/${groupId}`);
+  }
+
+  return {
+    status: "success",
+    message: "Purchase deleted.",
+  };
 }
 
 // ============================================================================

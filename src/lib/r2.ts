@@ -208,3 +208,46 @@ export async function uploadFarmObject(params: {
   };
 }
 
+export async function deleteFarmObjectByUrl(params: {
+  farmId: string;
+  url: string | null | undefined;
+}): Promise<void> {
+  const { farmId, url } = params;
+  if (!url) return;
+
+  const localPrefix = `/uploads/${farmId}/`;
+  if (url.startsWith(localPrefix) && !url.includes("..")) {
+    const relativePath = url.replace(/^\//, "");
+    const publicDir = path.resolve(process.cwd(), "public");
+    const fullPath = path.resolve(publicDir, relativePath);
+    if (fullPath.startsWith(publicDir + path.sep)) {
+      try {
+        await fs.unlink(fullPath);
+      } catch {
+        // Ignore missing files or cleanup failures so deletion succeeds.
+      }
+    }
+    return;
+  }
+
+  if (!r2Client) return;
+
+  const r2Prefix = `farms/${farmId}/`;
+  const keyIndex = url.indexOf(r2Prefix);
+  if (keyIndex === -1) return;
+
+  const key = url.slice(keyIndex).split("?")[0];
+  if (!key.startsWith(r2Prefix) || key.includes("..")) return;
+
+  try {
+    await r2Client.send(
+      new DeleteObjectCommand({
+        Bucket: R2_BUCKET_NAME,
+        Key: key,
+      })
+    );
+  } catch {
+    // Ignore storage cleanup failures so DB deletion stays consistent.
+  }
+}
+
